@@ -121,36 +121,37 @@ try {
 
   await click(page, '[data-crm-nav="inbox"]');
   await wait(400);
-  const rows = await page.evaluate(() => [...document.querySelectorAll("[data-crm-inbox] [data-lead-msg]")].map((r) => r.dataset.channel));
-  t.ck("the inbox lists every kind", rows.length === 3 && rows.includes("mail") && rows.includes("email"), rows.join(","));
+  // THE INBOX IS A MESSAGE CENTER: one conversation per lead on the left.
+  const convs = await page.evaluate(() => [...document.querySelectorAll("[data-crm-inbox] [data-inbox-conv]")].map((r) => ({
+    id: r.dataset.inboxConv, text: r.innerText.replace(/\s+/g, " "), unread: r.querySelector("[data-inbox-unread]")?.innerText || "" })));
+  t.ck("the inbox lists one conversation per lead, not one row per message", convs.length === 1 && convs[0].id === "ld_dana", JSON.stringify(convs));
+  t.ck("its preview is the newest message, with the unread count", /Re: Your roof estimate/.test(convs[0]?.text || "") && convs[0]?.unread === "1", JSON.stringify(convs));
   await click(page, '[data-inbox-kind="mail"]');
   await wait(150);
-  const mailRows = await page.evaluate(() => [...document.querySelectorAll("[data-crm-inbox] [data-lead-msg]")].map((r) => r.dataset.channel));
-  t.ck("and filters to one kind", mailRows.length === 1 && mailRows[0] === "mail", mailRows.join(","));
+  t.ck("a kind narrows it to conversations holding one", (await page.$$("[data-inbox-conv]")).length === 1);
   await click(page, '[data-inbox-kind="unread"]');
   await wait(150);
-  const unread = await page.evaluate(() => document.querySelectorAll("[data-crm-inbox] [data-lead-msg]").length);
-  t.ck("and to the unread replies", unread === 1, String(unread));
-  await click(page, '[data-crm-inbox] .lm-open');
-  await wait(500);
-  const onContact = await page.evaluate(() => ({
-    tab: document.querySelector('[data-lead-tab="contact"]')?.getAttribute("aria-selected"),
-    panel: !!document.querySelector("[data-lead-contact]"),
-    reply: document.querySelector("[data-lead-contact] .lm-row.inbound")?.innerText || "" }));
-  t.ck("a row opens the lead on its Contact tab", onContact.tab === "true" && onContact.panel, JSON.stringify(onContact));
-  {
-    // The Contact tab is cards like the Overview: reach them, history; none touching.
-    const secs = await page.evaluate(() => [...document.querySelectorAll("[data-lead-contact] .appt-sec > h4")].map((h) => h.innerText.trim().toLowerCase()));
-    const touch = await touchingSections(page, "[data-lead-detail]");
-    t.ck("the Contact tab is sections, none touching", secs.some((x) => x.startsWith("reach")) && secs.includes("history") && touch.length === 0, JSON.stringify({ secs, touch }));
-    if (process.env.SHOTDIR) await page.screenshot({ path: `${process.env.SHOTDIR}/tab-contact.png` });
-  }
-  t.ck("with their reply in the conversation", /Tuesday works/.test(onContact.reply), onContact.reply);
+  t.ck("and Unread to the ones with a reply nobody opened", (await page.$$("[data-inbox-conv]")).length === 1);
+  await click(page, '[data-inbox-kind="all"]');
+  await wait(150);
+  t.ck("before one is picked, the pane says what to do", !!(await page.$("[data-inbox-pick]")));
+  await click(page, '[data-inbox-conv="ld_dana"]');
+  await wait(600);
+  const thr = await page.evaluate(() => ({
+    pane: !!document.querySelector("[data-inbox-pane] [data-lc-inbox]"),
+    order: [...document.querySelectorAll("[data-lead-thread] [data-lead-msg]")].map((m) => m.dataset.leadMsg),
+    reply: document.querySelector("[data-lead-thread] .lt-in")?.innerText || "",
+    sides: [...document.querySelectorAll("[data-lead-thread] [data-lead-msg]")].map((m) => {
+      const r = m.getBoundingClientRect(), p = m.parentElement.getBoundingClientRect();
+      return Math.round((r.left - p.left) - (p.right - r.right)); }) }));
+  t.ck("pressing it opens the conversation beside the list", thr.pane, JSON.stringify(thr));
+  t.ck("oldest at the top", thr.order.join() === "lm_3,lm_1,lm_2", thr.order.join());
+  t.ck("with their reply on the left and ours on the right", /Tuesday works/.test(thr.reply) && thr.sides[2] < 0 && thr.sides[1] > 0, JSON.stringify(thr.sides));
 
-  const btns = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll("[data-contact]")].map((b) => [b.dataset.contact, b.disabled])));
+  const btns = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll("[data-lc-reply] [data-contact]")].map((b) => [b.dataset.contact, b.disabled])));
   t.ck("email, text and a letter are open for a lead who agreed and has an address",
     btns.email === false && btns.text === false && btns.mail === false && btns.call === false, JSON.stringify(btns));
-  await click(page, '[data-contact="email"]');
+  await click(page, '[data-lc-reply] [data-contact="email"]');
   await wait(150);
   await setVal(page, "[data-email-subject]", "Following up");
   await setVal(page, "[data-email-body]", "Hi Dana,\n\nAny questions?");
@@ -158,21 +159,68 @@ try {
   await wait(400);
   const em = sentMsgs.find((x) => x.body.channel === "email");
   t.ck("Send email posts what was typed", em?.lead === "ld_dana" && em.body.subject === "Following up" && /Any questions/.test(em.body.body), JSON.stringify(em));
-  t.ck("and says it went", /Emailed Dana Ruiz/.test(await page.evaluate(() => document.querySelector("[data-lead-contact] .appt-flash")?.innerText || "")));
+  t.ck("and says it went", /Emailed Dana Ruiz/.test(await page.evaluate(() => document.querySelector("[data-lc-flash]")?.innerText || "")));
+  t.ck("and it shows in the conversation, at the bottom, as sent", await page.evaluate(() => {
+    const ms = [...document.querySelectorAll("[data-lead-thread] [data-lead-msg]")];
+    const last = ms[ms.length - 1];
+    return !!last && /Following up/.test(last.innerText) && last.classList.contains("lt-out");
+  }));
 
-  await click(page, '[data-contact="text"]');
+  await click(page, '[data-lc-reply] [data-contact="text"]');
   await wait(150);
   await setVal(page, "[data-text-body]", "On my way");
   const href = await page.evaluate(() => document.querySelector("[data-send-text]")?.getAttribute("href") || "");
   t.ck("a text is a link into the messages app with the words in it", href === "sms:+12535550142?&body=On%20my%20way", href);
   // The click itself would leave the page for the sms: scheme, so the link
   // is kept from navigating and the record is read.
-  await page.evaluate(() => { const a = document.querySelector("[data-send-text]"); a.addEventListener("click", (e) => e.preventDefault(), { capture: false }); a.click(); });
+  await page.evaluate(() => { const a = document.querySelector("[data-send-text]"); a?.addEventListener("click", (e) => e.preventDefault(), { capture: false }); a?.click(); });
   await wait(400);
   t.ck("and pressing it logs the text", sentMsgs.some((x) => x.body.channel === "text" && x.body.body === "On my way"));
+  t.ck("a printed letter offers Mark mailed", !!(await page.$("[data-lead-thread] [data-mark-mailed]")));
+  t.ck("consent and Do not contact are folded under the conversation", !!(await page.$("[data-lc-inbox] details.lc-more [data-ask-consent]")));
 
-  // The letter's row offers Mark mailed.
-  t.ck("a printed letter offers Mark mailed", !!(await page.$("[data-lead-contact] [data-mark-mailed]")));
+  // A CHANNEL ON A LEAD'S ROW OPENS THE INBOX ON THEM, with that form up.
+  await click(page, '[data-crm-nav="leads"]');
+  await wait(300);
+  const reach = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-lead-reach="ld_ivy"] [data-reach]')].map((b) => [b.dataset.reach, b.disabled])));
+  t.ck("each lead row carries Email, Text and Log a call", "email" in reach && "text" in reach && "call" in reach, JSON.stringify(reach));
+  await click(page, '[data-lead-reach="ld_dana"] [data-reach="email"]');
+  await wait(700);
+  const landed = await page.evaluate(() => ({ inbox: !!document.querySelector("[data-crm-inbox]"),
+    conv: document.querySelector("[data-inbox-conv].on")?.dataset.inboxConv, form: !!document.querySelector("[data-lc-reply] [data-compose='email']"),
+    modal: !!document.querySelector(".modal [data-lead-detail]") }));
+  t.ck("pressing Email on a row opens the Inbox on that lead with a new email", landed.inbox && landed.conv === "ld_dana" && landed.form && !landed.modal, JSON.stringify(landed));
+  await click(page, '[data-crm-nav="leads"]');
+  await wait(300);
+  await click(page, '[data-lead-reach="ld_ivy"] [data-reach="text"]');
+  await wait(700);
+  const ivyIn = await page.evaluate(() => ({ conv: document.querySelector("[data-inbox-conv].on")?.dataset.inboxConv,
+    flash: document.querySelector("[data-lc-flash]")?.innerText || "", form: !!document.querySelector("[data-compose='text']") }));
+  t.ck("a lead never contacted gets a conversation of their own", ivyIn.conv === "ld_ivy", JSON.stringify(ivyIn));
+  t.ck("and a channel they haven't agreed to says why instead of opening", !ivyIn.form && /Text can't be used for Ivy/.test(ivyIn.flash), JSON.stringify(ivyIn));
+
+  // New message, from the Inbox, lands the same way.
+  await click(page, "[data-new-message]");
+  await wait(300);
+  await click(page, '[data-pick-lead="ld_dana"]');
+  await wait(700);
+  t.ck("New message opens the conversation with the form, not the lead", await page.evaluate(() =>
+    document.querySelector("[data-inbox-conv].on")?.dataset.inboxConv === "ld_dana" && !!document.querySelector("[data-lc-reply] [data-compose='email']")
+    && !document.querySelector(".modal [data-lead-detail]")));
+  await click(page, "[data-inbox-open-lead]");
+  await wait(400);
+  t.ck("and Open lead opens their record", !!(await page.$(".modal [data-lead-detail]")));
+  t.ck("whose overview carries the same ways to reach them", !!(await page.$(".modal [data-lead-reach-row] [data-reach='email']")));
+  await click(page, '[data-lead-tab="contact"]');
+  await wait(400);
+  {
+    // The Contact tab is cards like the Overview: reach them, history; none touching.
+    const secs = await page.evaluate(() => [...document.querySelectorAll("[data-lead-contact] .appt-sec > h4")].map((h) => h.innerText.trim().toLowerCase()));
+    const touch = await touchingSections(page, "[data-lead-detail]");
+    t.ck("the Contact tab is sections, none touching", secs.some((x) => x.startsWith("reach")) && secs.includes("history") && touch.length === 0, JSON.stringify({ secs, touch }));
+  }
+  await page.evaluate(() => document.querySelector(".modal-backdrop")?.click());
+  await wait(300);
 
   // Another lead, no consent and no address.
   await page.keyboard.press("Escape");

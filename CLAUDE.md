@@ -18024,6 +18024,30 @@ refactor.
   `test:markets` (49) and `test:zipnearui` (40). **Paste 115** before the
   switch can be turned off.
 
+- **THE CRM INBOX IS A MESSAGE CENTER, AND EVERY WAY TO REACH A LEAD LANDS IN
+  IT.** Asked for as *"more like an inbox message center like in workbench"*,
+  *"when a messaging channel is clicked from a lead it should open the
+  messaging inbox UI new message and then show as sent"*, and channels on the
+  lead overview *"so that a lead does not need to be completely opened"*.
+  - **Two panes**: conversations on the left, one per lead (not one row per
+    message), newest first with the last message as the preview, an unread
+    count, and the kind chips and search over them; the conversation on the
+    right. On a phone one pane at a time, with a back button.
+  - **The conversation is `LeadContact variant="inbox"`**, the same component
+    as a lead's Contact tab, so the two cannot send differently. `LeadThread`
+    draws it oldest first: what we sent on the right, what they sent on the
+    left, notes in the middle, each saying how it went. The Email, Text,
+    Letter, Log a call, Log a text they sent and Note buttons, and the form
+    they open, sit under it. Consent, Do not contact and the sequence are
+    folded below. What is sent is added to the thread at once.
+  - **Every channel button on a lead opens the Inbox on that lead with that
+    form up**: icon buttons on each row of Leads (Email, Text, Log a call),
+    labeled ones on the lead's Contact card, and New message. A lead never
+    contacted gets a conversation of their own at the top. A channel they
+    have not agreed to (or that is missing an address or number) says why
+    instead of opening. *Open lead* in the pane's header opens their record.
+  `test:leadcontactui` (33); removing the row buttons fails eight.
+
 ## Working here
 
 - The app is `app/` (Vite + React, one large `App.tsx`), the API is

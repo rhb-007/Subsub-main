@@ -30612,6 +30612,15 @@ function AppointmentsView({ role, meId = null, ask = null, onAskUsed, onConvert,
   const [fuForm, setFuForm] = useState(null);        // Add a follow-up: true | a lead
   const [updating, setUpdating] = useState(false);   // Reports: Update report
   const [leadMode, setLeadMode] = useState("");      // a channel to start on a lead's Contact tab
+  // The Inbox's open conversation, the form to start on it, and a counter so
+  // pressing the same channel again opens the form again.
+  const [inboxLead, setInboxLead] = useState(null);
+  const [inboxMode, setInboxMode] = useState("");
+  const [inboxNonce, setInboxNonce] = useState(0);
+  const messageLead = (l, ch) => {
+    setOpenLead(null); setLeadTab(""); setLeadMode("");
+    setInboxLead(l.id); setInboxMode(ch || ""); setInboxNonce((n) => n + 1); setPane("inbox");
+  };
   const [flash, setFlash] = useState("");
   const [wrap, setWrap] = useState(null);           // 112. {a, conf, lead} after a booking
   const [q, setQ] = useState("");
@@ -30761,14 +30770,17 @@ function AppointmentsView({ role, meId = null, ask = null, onAskUsed, onConvert,
       )}
 
       {pane === "inbox" && (
-        <CrmInbox data={inboxData} onRetry={loadInbox}
-          onOpen={(leadId) => { setLeadTab("contact"); setOpenLead(leadId); }} />
+        <CrmInbox data={inboxData} onRetry={loadInbox} leads={leads} selected={inboxLead} startMode={inboxMode} nonce={inboxNonce}
+          onSelect={(id, ch) => { setInboxLead(id); setInboxMode(ch || ""); if (id) setInboxNonce((n) => n + 1); }}
+          accountName={accountName} role={role} lib={lib}
+          onContacted={() => { loadInbox(); loadLeads(); }} onConsent={() => loadLeads()}
+          onOpen={(leadId) => { setLeadTab(""); setOpenLead(leadId); }} />
       )}
 
       {pane === "leads" && (
         <CrmLeads leads={leads} owners={leadData?.owners || []} stage={leadStage} onStage={setLeadStage}
           ready={!!leadData && !leadData.migration && !leadData.failed}
-          onOpen={(id) => setOpenLead(id)} onAdd={() => setLeadForm("new")} role={role} onReload={loadLeads} />
+          onOpen={(id) => setOpenLead(id)} onAdd={() => setLeadForm("new")} role={role} onReload={loadLeads} onMessage={messageLead} />
       )}
 
       {pane === "calendar" && (
@@ -30878,7 +30890,7 @@ function AppointmentsView({ role, meId = null, ask = null, onAskUsed, onConvert,
       {compose && (
         <Modal onClose={() => setCompose(false)}>
           <NewLeadMessage leads={leads} onCancel={() => setCompose(false)}
-            onPick={(l, ch) => { setCompose(false); setLeadTab("contact"); setLeadMode(ch); setOpenLead(l.id); }} />
+            onPick={(l, ch) => { setCompose(false); messageLead(l, ch); }} />
         </Modal>
       )}
       {apptStart && (
@@ -30908,6 +30920,7 @@ function AppointmentsView({ role, meId = null, ask = null, onAskUsed, onConvert,
         <Modal onClose={() => { setOpenLead(null); setLeadTab(""); setLeadMode(""); loadInbox(); }} wide>
           <LeadDetail lead={currentLead} role={role} owners={leadData?.owners || []} lib={lib}
             accountName={accountName} startTab={leadTab} startMode={leadMode} onContacted={() => { loadInbox(); loadLeads(); }}
+            onMessage={messageLead}
             apptById={Object.fromEntries(list.map((a) => [a.id, a]))}
             onSaved={(l) => upsertLead({ ...currentLead, ...l })}
             onOpenAppt={(id) => setOpen(id)}
@@ -31314,7 +31327,7 @@ function CallerDashboard({ leads, appointments, followUps, meId, leadsReady, onN
 
 // 107. The leads: one line per person, the stage strip on top, the filters
 // under it. Pressing a stage narrows the list to it.
-function CrmLeads({ leads, owners, stage, onStage, ready, onOpen, onAdd, role = "admin", onReload = () => {} }) {
+function CrmLeads({ leads, owners, stage, onStage, ready, onOpen, onAdd, role = "admin", onReload = () => {}, onMessage = null }) {
   const [q, setQ] = useState("");
   const [src, setSrc] = useState("");
   const [owner, setOwner] = useState("");
@@ -31410,6 +31423,7 @@ function CrmLeads({ leads, owners, stage, onStage, ready, onOpen, onAdd, role = 
                   {(l.tags || []).slice(0, 2).map((x) => <span key={x} className="tn-chip lead-tag"><Tag size={10} /> {x}</span>)}
                   <span className="appt-row-rep">{nx ? `Appointment ${apptWhenText(nx.date).replace(/^(\w+), /, "")}` : sourceLabel(l.source)}</span></span>
               </button>
+              <LeadReach lead={l} onMessage={onMessage} only={["email", "text", "call"]} />
             </li>
           );
         })}
@@ -31620,7 +31634,7 @@ function SaleProgress({ lead, estimates, appts, sales, onBook, onWrite, onOpenEs
   );
 }
 
-function LeadDetail({ lead, role, owners, apptById = {}, onSaved, onOpenAppt, onBook, onOpenJob = null, onConvertEstimate = null, onConvertAppt = null, accountName = "", startTab = "", startMode = "", onContacted, lib = null }) {
+function LeadDetail({ lead, role, owners, apptById = {}, onSaved, onOpenAppt, onBook, onOpenJob = null, onConvertEstimate = null, onConvertAppt = null, accountName = "", startTab = "", startMode = "", onContacted, lib = null, onMessage = null }) {
   const sales = SALES_ROLES.includes(role);
   const estimates = useLeadEstimates(lead.id);
   const [tab, setTab] = useState(LEAD_TABS.some(([id]) => id === startTab) ? startTab : "overview");
@@ -31663,6 +31677,7 @@ function LeadDetail({ lead, role, owners, apptById = {}, onSaved, onOpenAppt, on
           <div><dt>Address</dt><dd>{[lead.address?.street, lead.address?.city, [lead.address?.state, lead.address?.zip].filter(Boolean).join(" ")].filter(Boolean).join(", ") || "Not given"}</dd></div>
         </dl>
         <LeadArea zip={lead.address?.zip} city={lead.address?.city} state={lead.address?.state} services={lead.services || []} />
+        {onMessage && <div className="lead-reach-row" data-lead-reach-row><LeadReach lead={lead} onMessage={onMessage} labels /></div>}
       </section>
       <LeadDetailTabs lead={lead} tab={tab} onTab={(t) => { setTab(t); if (t !== "proposals") setWriteNew(0); }} startMode={startMode} accountName={accountName} onContacted={onContacted} role={role} lib={lib} apptById={apptById}
         estimates={estimates} writeNew={writeNew} onOpenJob={onOpenJob}
@@ -31803,6 +31818,74 @@ function LeadMessageRow({ m, showWho = false, onOpen = null, onMailed = null }) 
   );
 }
 
+// One lead's conversation as a message center draws it: oldest at the top,
+// what they sent on the left and what we sent on the right, each saying which
+// way it went (an email, a text opened on a phone, a letter, a call, a note).
+// Scrolled to the newest on open and whenever one is added.
+function LeadThread({ messages = [], onMailed = null, name = "them" }) {
+  const list = [...messages].sort((a, b) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
+  const end = useRef(null);
+  useEffect(() => { end.current?.scrollIntoView?.({ block: "nearest" }); }, [list.length]);
+  if (!list.length) return <div className="lt-empty" data-lead-thread-empty><MessageSquareText size={22} /><p>{tt("Nothing yet with {name}. Pick how to reach them below.", { name })}</p></div>;
+  return (
+    <ol className="lt-thread" data-lead-thread>
+      {list.map((m) => {
+        const Icon = LEAD_CH_ICONS[m.channel] || StickyNote;
+        const inbound = m.direction === "inbound";
+        const side = m.channel === "note" ? "note" : inbound ? "in" : "out";
+        return (
+          <li key={m.id} className={`lt-msg lt-${side} lt-ch-${m.channel} ${inbound && !m.readAt ? "unread" : ""}`} data-lead-msg={m.id} data-channel={m.channel} data-dir={m.direction}>
+            <div className="lt-bubble">
+              <span className="lt-meta"><Icon size={13} /> {LEAD_CHANNELS[m.channel]?.label || m.channel}
+                <span className={`lt-st ${m.status === "failed" ? "bad" : ""}`} data-lm-status>{messageStatusText(m)}</span></span>
+              {m.subject && <b className="lt-subject">{m.subject}</b>}
+              {m.body && <span className="lt-body">{m.body}</span>}
+              {m.channel === "call" && m.outcome && <span className="lt-body">{m.outcome}</span>}
+              {m.status === "failed" && m.error && <span className="lt-err">{m.error}</span>}
+              {m.channel === "mail" && onMailed && (
+                <button type="button" className="link-btn lt-mailed" data-mark-mailed={m.id} onClick={() => onMailed(m, !m.mailedAt)}>
+                  {m.mailedAt ? "Not mailed after all" : "Mark mailed"}</button>
+              )}
+            </div>
+            <span className="lt-when">{stampDay(m.createdAt)}{inbound ? "" : m.sentByName ? ` · ${m.sentByName}` : ""}</span>
+          </li>
+        );
+      })}
+      <li ref={end} className="lt-end" aria-hidden="true" />
+    </ol>
+  );
+}
+
+// The ways to reach a lead without opening them: icon buttons on a lead's row
+// and on their overview. Each opens the Inbox on that lead with that form up,
+// so what is sent lands in the conversation it belongs to. A missing address
+// or number grays the button with the reason; consent is checked when the
+// form opens, by the same rule the route uses.
+const REACH_CHANNELS = [["email", "Email", Mail], ["text", "Text", MessageSquareText], ["call", "Log a call", PhoneCall], ["mail", "Letter", Printer]];
+const reachMissing = (lead, ch) => {
+  if (lead?.optOut?.dncAt && ch !== "call") return "Marked Do not contact";
+  if (ch === "email" && !lead?.email) return "No email address";
+  if ((ch === "text" || ch === "call") && !lead?.phone) return "No phone number";
+  if (ch === "mail" && !(lead?.address?.street && lead?.address?.city && lead?.address?.state && lead?.address?.zip)) return "No full mailing address";
+  return null;
+};
+function LeadReach({ lead, onMessage, labels = false, only = null }) {
+  if (!onMessage) return null;
+  return (
+    <span className={`lead-reach ${labels ? "with-labels" : ""}`} role="group" aria-label={`Reach ${leadName(lead)}`} data-lead-reach={lead.id}>
+      {REACH_CHANNELS.filter(([id]) => !only || only.includes(id)).map(([id, label, Icon]) => {
+        const why = reachMissing(lead, id);
+        return (
+          <button key={id} type="button" className={labels ? "btn-ghost lead-reach-btn" : "icon-btn lead-reach-btn"} data-reach={id}
+            disabled={!!why} title={why || `${label} ${leadName(lead)}`} aria-label={`${label} ${leadName(lead)}${why ? ` (${why})` : ""}`}
+            onClick={(e) => { e.stopPropagation(); onMessage(lead, id); }}>
+            <Icon size={15} />{labels ? <> {label}</> : null}</button>
+        );
+      })}
+    </span>
+  );
+}
+
 // 109. Consent asked of a lead directly, in the words the script reads out.
 function LeadConsentForm({ lead, consent, onSaved, onCancel }) {
   const [c, setC] = useState(() => ({ email: consent?.email ?? null, phone: consent?.phone ?? null, text: consent?.text ?? null }));
@@ -31840,7 +31923,8 @@ function LeadConsentForm({ lead, consent, onSaved, onCancel }) {
 // printed letter, a logged call or a note, then everything said both ways,
 // newest first. Each button is greyed out with the same reason the route
 // would refuse with, before it is pressed.
-function LeadContact({ lead, accountName = "", onContacted, onConsent, role = "admin", lib = null, startMode = "" }) {
+function LeadContact({ lead, accountName = "", onContacted, onConsent, role = "admin", lib = null, startMode = "", variant = "" }) {
+  const inbox = variant === "inbox";
   const [d, setD] = useState(null);
   const [loadErr, setLoadErr] = useState(null);
   const [mode, setMode] = useState("");
@@ -31874,7 +31958,9 @@ function LeadContact({ lead, accountName = "", onContacted, onConsent, role = "a
   useEffect(() => {
     if (!startMode || started.current || !d) return;
     started.current = true;
-    if (!(d.blocks || {})[startMode]) start(startMode);
+    const blk = (d.blocks || {})[startMode];
+    if (!blk) start(startMode);
+    else setFlash(`${LEAD_CHANNELS[startMode]?.label || "That"} can't be used for ${name}: ${CONTACT_BLOCK_TEXT[blk] || "not allowed"}`);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [d, startMode]);
   const start = (m) => {
@@ -31934,8 +32020,7 @@ function LeadContact({ lead, accountName = "", onContacted, onConsent, role = "a
   const blockedNotes = ["email", "text", "mail"].filter((ch) => blocks[ch]).map((ch) => (
     <li key={ch} data-contact-block={ch}><b>{LEAD_CHANNELS[ch].label}:</b> {CONTACT_BLOCK_TEXT[blocks[ch]]}</li>
   ));
-  return (
-    <div className="lead-contact lead-tab" data-lead-contact={lead.id}>
+  const reachEl = (<>
       <section className="appt-sec lc-reach">
       <h4>Reach {lead.firstName || "them"}</h4>
       <div className="lc-consent-line">
@@ -31961,6 +32046,8 @@ function LeadContact({ lead, accountName = "", onContacted, onConsent, role = "a
       {flash && <p className="appt-flash" role="status">{flash}</p>}
       </section>
 
+  </>);
+  const composeEl = (<>
       {mode === "email" && (
         <div className="lc-form appt-sec" data-compose="email">
           <h4>New email</h4>
@@ -32071,12 +32158,62 @@ function LeadContact({ lead, accountName = "", onContacted, onConsent, role = "a
           </div>
         </div>
       )}
+  </>);
+  const seqEl = (<>
       {sales && (
         <section className="appt-sec"><h4>Follow-up sequence</h4>
         <LeadSequencePanel lead={lead} enrollment={d.enrollment || null} sequences={lib?.sequences || []} blocked={blocks.email}
           onChanged={(enrollment) => { setD((x) => ({ ...x, enrollment })); onContacted?.(); }} />
         </section>
       )}
+  </>);
+  if (inbox) {
+    // THE INBOX'S VIEW OF ONE LEAD: the conversation first, oldest at the top
+    // like any message center, then the way to answer. Consent, Do not
+    // contact and the sequence are folded under it; they are settings, not
+    // what somebody opens a conversation to read.
+    return (
+      <div className="lead-contact lc-inbox" data-lead-contact={lead.id} data-lc-inbox>
+        <LeadThread messages={d.messages || []} onMailed={markMailed} name={name} />
+        <section className="lc-reply" data-lc-reply>
+          <div className="lc-btns" role="group" aria-label="Contact them">
+            {btn("email", "Email", Mail, blocks.email)}
+            {btn("text", "Text", MessageSquareText, blocks.text)}
+            {btn("mail", "Letter", Printer, blocks.mail)}
+            {btn("call", "Log a call", PhoneCall, null)}
+            {btn("textin", "Log a text they sent", MessageSquareText, null)}
+            {btn("note", "Note", StickyNote, null)}
+          </div>
+          {blockedNotes.length > 0 && <ul className="lc-blocked">{blockedNotes}</ul>}
+          {flash && <p className="appt-flash" role="status" data-lc-flash>{flash}</p>}
+          {composeEl}
+          {err && <p className="form-err" role="alert">{leadContactErrText(err)}</p>}
+        </section>
+        <details className="lc-more">
+          <summary>{tt("Consent, Do not contact and sequence")}</summary>
+          <div className="lc-more-body">
+            <div className="lc-consent-line">
+              {consent ? <ConsentChips consent={consent} noRecord /> : <p className="note">Not asked yet.</p>}
+              <button type="button" className="link-btn" data-ask-consent onClick={() => setAskConsent(true)}>
+                {consent ? "Ask again" : "Ask them now"}</button>
+            </div>
+            {askConsent && (
+              <LeadConsentForm lead={lead} consent={consent} onCancel={() => setAskConsent(false)}
+                onSaved={(cn) => { setAskConsent(false); onConsent?.(cn); load(); }} />
+            )}
+            <LeadDncControl lead={lead} optOut={d.optOut} role={role}
+              onChanged={(optOut) => { setD((x) => ({ ...x, optOut })); load(); onContacted?.(); }} />
+            {seqEl}
+          </div>
+        </details>
+      </div>
+    );
+  }
+  return (
+    <div className="lead-contact lead-tab" data-lead-contact={lead.id}>
+      {reachEl}
+      {composeEl}
+      {seqEl}
       {err && <p className="form-err" role="alert">{leadContactErrText(err)}</p>}
       <section className="appt-sec lc-history">
         <h4>History</h4>
@@ -34201,7 +34338,13 @@ function UnsubscribePage({ token }) {
 // 109. The CRM Inbox: every contact with every lead this seat can see, both
 // ways, newest first, and the replies nobody has opened at the top of mind.
 const INBOX_KINDS = [["all", "All"], ["unread", "Unread replies"], ["email", "Email"], ["text", "Texts"], ["mail", "Letters"], ["call", "Calls"], ["note", "Notes"]];
-function CrmInbox({ data, onRetry, onOpen }) {
+// THE CRM INBOX IS A MESSAGE CENTER: conversations on the left, one per lead,
+// newest first with an unread count; the conversation on the right with the
+// way to answer under it. A New message or a channel pressed on a lead lands
+// here, on that lead, with that form open, so what is sent shows in the
+// thread it belongs to. On a phone one pane at a time, with a way back.
+function CrmInbox({ data, onRetry, onOpen, leads = [], selected = null, onSelect, startMode = "", nonce = 0,
+  accountName = "", role = "admin", lib = null, onContacted, onConsent }) {
   const [kind, setKind] = useState("all");
   const [q, setQ] = useState("");
   if (data?.migration) return <p className="appt-warn" role="note" data-inbox-migration>Contacting leads isn't set up on this database yet. Run migration {data.migration}.</p>;
@@ -34210,31 +34353,87 @@ function CrmInbox({ data, onRetry, onOpen }) {
   const all = data.messages || [];
   const counts = inboxCounts(all);
   const needle = q.trim().toLowerCase();
-  const shown = all.filter((m) => {
+  const byLead = new Map();
+  for (const m of all) {
+    const k = m.leadId || m.id;
+    if (!byLead.has(k)) byLead.set(k, { leadId: m.leadId, who: m.who, msgs: [] });
+    byLead.get(k).msgs.push(m);
+  }
+  const keep = (m) => {
     if (kind === "unread" && !(m.direction === "inbound" && !m.readAt)) return false;
     if (!["all", "unread"].includes(kind) && m.channel !== kind) return false;
-    if (needle && ![m.who, m.subject, m.body, m.to].join(" ").toLowerCase().includes(needle)) return false;
     return true;
-  });
+  };
+  let convs = [...byLead.values()].map((c) => {
+    const sorted = [...c.msgs].sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+    return { ...c, last: sorted[0], unread: c.msgs.filter((m) => m.direction === "inbound" && !m.readAt).length };
+  }).filter((c) => c.msgs.some(keep))
+    .filter((c) => !needle || [c.who, ...c.msgs.map((m) => `${m.subject || ""} ${m.body || ""} ${m.to || ""}`)].join(" ").toLowerCase().includes(needle))
+    .sort((a, b) => String(b.last?.createdAt || "").localeCompare(String(a.last?.createdAt || "")));
+  // A lead being written to for the first time has no conversation yet: it
+  // is put at the top so the pane beside it has somewhere to belong.
+  const selLead = selected ? leads.find((l) => l.id === selected) : null;
+  if (selLead && !convs.some((c) => c.leadId === selected)) convs = [{ leadId: selected, who: leadName(selLead), msgs: [], last: null, unread: 0, fresh: true }, ...convs];
+  const KIcon = { email: Mail, text: MessageSquareText, mail: Printer, call: PhoneCall, note: StickyNote };
   return (
-    <div className="crm-inbox" data-crm-inbox>
-      <div className="crm-pipe inbox-kinds" data-inbox-kinds>
-        {INBOX_KINDS.map(([id, label]) => (
-          <button key={id} type="button" data-inbox-kind={id} className={`crm-pipe-st ${kind === id ? "on" : ""}`} onClick={() => setKind(id)}>
-            <b>{counts[id] ?? 0}</b><span>{label}</span>
-          </button>
-        ))}
-      </div>
-      <FilterBar q={q} onQ={setQ} placeholder="Search name, subject, words…" shown={shown.length} total={all.length}
-        onClear={() => { setQ(""); setKind("all"); }} filters={[]} />
-      {!shown.length && (
-        <div className="empty appt-empty">
-          <p>{all.length ? "Nothing matches." : "Nothing here yet. Open a lead and press Email, Text, Letter or Log a call."}</p>
+    <div className={`crm-inbox ib-two ${selected ? "has-open" : ""}`} data-crm-inbox>
+      <aside className="ib-side" data-inbox-side>
+        <div className="ib-side-top">
+          <FilterBar q={q} onQ={setQ} placeholder="Search name or words…" shown={convs.length} total={byLead.size}
+            onClear={() => { setQ(""); setKind("all"); }} filters={[]} />
+          <div className="ib-kinds" data-inbox-kinds role="tablist" aria-label="Show">
+            {INBOX_KINDS.map(([id, label]) => (
+              <button key={id} type="button" role="tab" aria-selected={kind === id} data-inbox-kind={id} className={kind === id ? "on" : ""} onClick={() => setKind(id)}>
+                {label}<b>{counts[id] ?? 0}</b>
+              </button>
+            ))}
+          </div>
         </div>
-      )}
-      <ul className="lm-list inbox-list-crm">
-        {shown.map((m) => <LeadMessageRow key={m.id} m={m} showWho onOpen={onOpen} />)}
-      </ul>
+        {!convs.length ? (
+          <div className="ib-none"><p>{all.length ? "Nothing matches." : "No conversations yet. Press New message, or a channel on any lead."}</p></div>
+        ) : (
+          <ul className="ib-convs" data-inbox-convs>
+            {convs.map((c) => {
+              const lead = leads.find((l) => l.id === c.leadId);
+              const LIcon = c.last ? (KIcon[c.last.channel] || StickyNote) : Send;
+              const preview = c.last ? (c.last.subject || c.last.body || c.last.outcome || "") : tt("New conversation");
+              return (
+                <li key={c.leadId || c.who}>
+                  <button type="button" className={`ib-conv ${selected === c.leadId ? "on" : ""} ${c.unread ? "unread" : ""}`} data-inbox-conv={c.leadId}
+                    onClick={() => onSelect?.(c.leadId, "")}>
+                    <span className="ib-av" aria-hidden="true">{initialsOf(c.who || leadName(lead))}</span>
+                    <span className="ib-conv-main">
+                      <span className="ib-conv-top"><b>{c.who || leadName(lead)}</b><span className="ib-when">{c.last ? stampDay(c.last.createdAt) : ""}</span></span>
+                      <span className="ib-conv-prev"><LIcon size={12} />{c.last?.direction === "inbound" ? "" : c.last ? `${tt("You")}: ` : ""}{preview}</span>
+                    </span>
+                    {c.unread > 0 && <span className="ib-badge" data-inbox-unread>{c.unread}</span>}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </aside>
+      <section className="ib-pane" data-inbox-pane>
+        {selLead ? (
+          <>
+            <header className="ib-pane-head">
+              <button type="button" className="icon-btn ib-back" aria-label="Back to conversations" data-inbox-back onClick={() => onSelect?.(null, "")}><ChevronLeft size={18} /></button>
+              <span className="ib-av" aria-hidden="true">{initialsOf(leadName(selLead))}</span>
+              <span className="ib-pane-who"><b>{leadName(selLead)}</b>
+                <span>{[selLead.email, selLead.phone ? formatPhone(selLead.phone) : ""].filter(Boolean).join(" · ")}</span></span>
+              <LeadStageChip stage={selLead.stage} />
+              <button type="button" className="btn-ghost ib-open-lead" data-inbox-open-lead onClick={() => onOpen(selLead.id)}>{tt("Open lead")}</button>
+            </header>
+            <LeadContact key={`${selLead.id}:${nonce}`} lead={selLead} accountName={accountName} variant="inbox" startMode={startMode}
+              role={role} lib={lib} onContacted={onContacted} onConsent={onConsent} />
+          </>
+        ) : selected ? (
+          <div className="ib-none"><p>{tt("That lead isn't in your list.")}</p></div>
+        ) : (
+          <div className="ib-none ib-pick" data-inbox-pick><MessageSquareText size={26} /><p>{tt("Pick a conversation, or press New message.")}</p></div>
+        )}
+      </section>
     </div>
   );
 }
@@ -58762,6 +58961,80 @@ button.job-insp:hover{border-color:#2f5577}
 .crm-kpis dd{margin:2px 0 0;font:800 22px Inter,sans-serif}
 .fill-towns{align-self:flex-start;margin:-4px 0 4px;font-size:13.5px}
 .market-pref{margin:0 0 14px}
+.ib-two{display:grid;grid-template-columns:minmax(260px,340px) minmax(0,1fr);background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;height:max(460px,min(80dvh,860px))}
+.ib-side{display:flex;flex-direction:column;min-width:0;min-height:0;border-right:1px solid var(--line)}
+.ib-side-top{flex:none;padding:12px 12px 8px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+.ib-side-top .filter-bar{margin:0}
+.ib-kinds{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
+.ib-kinds::-webkit-scrollbar{display:none}
+.ib-kinds button{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 10px;border:1px solid var(--line);border-radius:999px;background:var(--card);font:700 12.5px Inter,sans-serif;color:var(--ink-soft);cursor:pointer}
+.ib-kinds button b{font-weight:800;color:var(--ink)}
+.ib-kinds button.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.ib-kinds button.on b{color:#fff}
+.ib-convs{list-style:none;margin:0;padding:0;overflow-y:auto;flex:1 1 auto;min-height:0}
+.ib-conv{display:flex;align-items:center;gap:10px;width:100%;min-height:66px;padding:10px 14px;border:0;border-bottom:1px solid var(--line);background:transparent;font:inherit;color:var(--ink);text-align:left;cursor:pointer}
+.ib-conv:hover{background:var(--paper)}
+.ib-conv.on{background:color-mix(in srgb,var(--brand) 10%,var(--card))}
+.ib-av{flex:none;width:38px;height:38px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:color-mix(in srgb,var(--brand) 14%,var(--card));color:var(--brand-dk,var(--brand));font:800 13px Inter,sans-serif}
+.ib-conv-main{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px}
+.ib-conv-top{display:flex;justify-content:space-between;gap:8px}
+.ib-conv-top b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ib-when{flex:none;font-size:12px;color:var(--ink-soft)}
+.ib-conv-prev{display:flex;align-items:center;gap:5px;font-size:13px;color:var(--ink-soft);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.ib-conv-prev svg{flex:none}
+.ib-conv.unread .ib-conv-prev{color:var(--ink);font-weight:600}
+.ib-badge{flex:none;min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:#d97706;color:#fff;font:800 12px Inter,sans-serif;display:inline-flex;align-items:center;justify-content:center}
+.ib-pane{display:flex;flex-direction:column;min-width:0;min-height:0}
+.ib-pane-head{flex:none;display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line)}
+.ib-back{display:none}
+.ib-pane-who{flex:1 1 auto;min-width:0;display:flex;flex-direction:column}
+.ib-pane-who b,.ib-pane-who span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ib-pane-who span{font-size:12.5px;color:var(--ink-soft)}
+.ib-open-lead{flex:none;min-height:36px}
+.ib-none{margin:auto;padding:40px 20px;text-align:center;color:var(--ink-soft);display:flex;flex-direction:column;align-items:center;gap:8px}
+.ib-none p{margin:0}
+.lc-inbox{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
+.lt-thread{list-style:none;margin:0;padding:16px;display:flex;flex-direction:column;gap:12px;overflow-y:auto;flex:1 1 auto;min-height:0;background:var(--paper)}
+.lt-empty{flex:1 1 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:30px;color:var(--ink-soft);background:var(--paper);text-align:center}
+.lt-empty p{margin:0}
+.lt-msg{display:flex;flex-direction:column;gap:4px;max-width:78%}
+.lt-msg.lt-out{align-self:flex-end;align-items:flex-end}
+.lt-msg.lt-in{align-self:flex-start;align-items:flex-start}
+.lt-msg.lt-note{align-self:center;align-items:center;max-width:90%}
+.lt-bubble{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border-radius:14px;background:var(--card);border:1px solid var(--line);font-size:14.5px;line-height:1.45;min-width:0;overflow-wrap:anywhere}
+.lt-out .lt-bubble{background:color-mix(in srgb,var(--brand) 12%,var(--card));border-color:color-mix(in srgb,var(--brand) 30%,var(--line));border-bottom-right-radius:4px}
+.lt-in .lt-bubble{border-bottom-left-radius:4px}
+.lt-note .lt-bubble{background:#fbf6e7;border-style:dashed}
+.lt-msg.unread .lt-bubble{box-shadow:0 0 0 2px #d97706}
+.lt-meta{display:flex;align-items:center;gap:6px;font:700 11.5px Inter,sans-serif;letter-spacing:.03em;text-transform:uppercase;color:var(--ink-soft)}
+.lt-st{text-transform:none;letter-spacing:0;font-weight:600}
+.lt-st.bad{color:#b5442e}
+.lt-subject{font-size:14.5px}
+.lt-body{white-space:pre-wrap}
+.lt-err{font-size:13px;color:#b5442e}
+.lt-when{font-size:12px;color:var(--ink-soft)}
+.lt-mailed{align-self:flex-start}
+.lt-end{height:1px}
+.lc-reply{flex:none;padding:12px 14px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:10px;max-height:58%;overflow-y:auto;background:var(--card)}
+.lc-reply .lc-btns{display:flex;flex-wrap:wrap;gap:6px}
+.lc-reply .lc-form{margin:0}
+.lc-more{flex:none;border-top:1px solid var(--line);background:var(--card)}
+.lc-more summary{cursor:pointer;padding:10px 14px;font:700 13px Inter,sans-serif;color:var(--ink-soft)}
+.lc-more-body{padding:0 14px 14px;display:flex;flex-direction:column;gap:10px}
+.lead-reach{display:inline-flex;gap:4px;flex:none}
+.lead-reach-btn:disabled{opacity:.4;cursor:not-allowed}
+.lead-reach.with-labels{display:flex;flex-wrap:wrap;gap:6px}
+.lead-reach-row{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+@media (max-width:760px){
+  .ib-two{grid-template-columns:1fr;height:max(460px,calc(100dvh - 190px))}
+  .ib-two.has-open .ib-side{display:none}
+  .ib-two:not(.has-open) .ib-pane{display:none}
+  .ib-side{border-right:0}
+  .ib-back{display:inline-flex}
+  .ib-open-lead{display:none}
+  .lt-msg{max-width:88%}
+
+}
 .hello-date{margin:0 0 4px;font:700 12.5px Inter,sans-serif;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-soft)}
 .crm-kpis-3{grid-template-columns:repeat(3,minmax(0,1fr))}
 .crm-kpis .kpi-lead{background:var(--brand-soft,#e8f1ec)}
