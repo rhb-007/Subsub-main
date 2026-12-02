@@ -208,6 +208,7 @@ try {
   t.ck("the console loaded past its sign-in", gotIn,
     await page.evaluate(() => document.body.innerText.slice(0, 160).replace(/\s+/g, " ")));
   if (!gotIn) throw new Error("console never opened");
+  t.ck("the browser tab names the console screen", (await page.title()) === "Dashboard · Admin console · SubSub", await page.title());
 
   console.log("\n-- the dashboard is MTD, Total and Range, opening on MTD --");
   const tabState = () => page.evaluate(() => ({
@@ -482,6 +483,7 @@ try {
   await page.evaluate(() => [...document.querySelectorAll(".pf-rows .pf-row")]
     .find((r) => /Outerhome/.test(r.innerText))?.click());
   await wait(900);
+  t.ck("an open account names itself in the tab too", /^Accounts · Outerhome[^·]* · Admin console · SubSub$/.test(await page.title()), await page.title());
   const win = await page.evaluate(() => {
     const m = document.querySelector(".modal.modal-acct");
     return m ? { h2: m.querySelector("h2")?.innerText.trim(), list: !!document.querySelector(".pf-rows .pf-row"),

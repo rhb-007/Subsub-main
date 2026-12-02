@@ -28,7 +28,7 @@ import { validConsent, consentOf, validActivity, CONSENT_VERSION, AUDIO_TYPES, M
   FOLLOW_CHANNELS } from "../shared/salescrm.js";
 import { validLead, stageAfterAppointments, sourceFromBooking, stageTerm, STAGE_IDS,
   CALLCENTER_STAGES, SOURCE_IDS, sourceLabel } from "../shared/leads.js";
-import { validMarket, MAX_MARKETS, MAX_MARKET_ZIPS, marketFor, validWorkAreas, mirrorMarketId, isMirrorMarketId } from "../shared/markets.js";
+import { validMarket, MAX_MARKETS, MAX_MARKET_ZIPS, marketFor, validWorkAreas, mirrorMarketId, isMirrorMarketId, stripOverlaps, dedupeMarkets } from "../shared/markets.js";
 import { parseCenter, validRadius } from "../shared/zipnear.js";
 import { zipCenter, zipsNear, ZIP_SOURCE, townOfZip, marketFromCoverage } from "../shared/zipgeo.js";
 import { validEstimateExtras, homeownerExtras, extrasText, categoryTotals, marginOf, estimateNumber } from "../shared/estimate.js";
@@ -10587,6 +10587,7 @@ export function missingSchema(err) {
   if (/\bmessage_hides\b/i.test(m)) return "103_message_hides";
   if (/\bnotice_settings\b/i.test(m)) return "104_notice_settings";
   if (/\bsales_(consents|activities)\b/i.test(m)) return "106_sales_crm";
+  if (/\bmarket_prefs\b/i.test(m)) return "115_market_prefs";
   if (/\bsales_markets\b/i.test(m)) return "112_markets";
   if (/\b(sales_estimate_extras|estimate_branding|market_mirror|estimate_jobs)\b/i.test(m)) return "114_estimates_mirror";
   if (/\b(sales_proposals|lead_claims|crm_settings|lead_meta|crm_views|lead_files|crm_aftercare|crm_commissions)\b/i.test(m)) return "113_crm_plus";
@@ -28188,7 +28189,67 @@ const marketsGuard = async (c, fn) => {
 app.get("/api/markets", requireRole(...BOOKING_ROLES), async (c) => {
   const { error, acct } = await apptAccount(c);
   if (error) return error;
-  return marketsGuard(c, async () => c.json({ markets: await listMarkets(c.env, acct.id), mirror: await mirrorOf(c.env, acct.id) }));
+  return marketsGuard(c, async () => c.json({ markets: await listMarkets(c.env, acct.id), mirror: await mirrorOf(c.env, acct.id),
+    prefs: await marketPrefsOf(c.env, acct.id) }));
+});
+
+// 115. KEEP MARKETS FROM OVERLAPPING. No row is ON. A database without 115
+// reads as on and says which file, so the protection is not lost for want of
+// a paste -- only the switch to turn it off is.
+async function marketPrefsOf(env, accountId) {
+  try {
+    const r = await env.DB.prepare(`SELECT no_overlap FROM market_prefs WHERE account_id = ?`).bind(accountId).first();
+    return { noOverlap: r ? !!r.no_overlap : true };
+  } catch (err) {
+    if (missingSchema(err)) return { noOverlap: true, migration: "115_market_prefs" };
+    throw err;
+  }
+}
+// The markets a save is checked against: every other market on the account.
+const otherMarkets = async (env, accountId, exceptId) =>
+  (await listMarkets(env, accountId)).filter((m) => m.id !== exceptId);
+// Clear what is doubled up, market first by name keeping it. A market made
+// from a work area is never changed (its places are Where you work's), and a
+// market the clearing would empty is left as it is and named, because a
+// market with no places cannot be saved and deleting one is not ours to do.
+async function dedupeAccountMarkets(env, accountId, userId) {
+  const mir = await mirrorOf(env, accountId);
+  const markets = await listMarkets(env, accountId);
+  const fixed = (m) => !!mir.on && (m.id === mir.marketId || isMirrorMarketId(accountId, m.id));
+  const changed = [], keptWhole = [];
+  for (const d of dedupeMarkets(markets, { fixed })) {
+    if (!d.market.zips.length && !d.market.cities.length) { keptWhole.push(d.name); continue; }
+    await env.DB.prepare(`UPDATE sales_markets SET zips = ?, cities = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND account_id = ?`)
+      .bind(JSON.stringify(d.market.zips), JSON.stringify(d.market.cities), d.id, accountId).run();
+    changed.push({ id: d.id, name: d.name, removedZips: d.removedZips, removedTowns: d.removedTowns });
+  }
+  if (changed.length) await logEvent(env, accountId, userId, "market.deduped", null, { changed: changed.map((x) => ({ id: x.id, zips: x.removedZips.length, towns: x.removedTowns.length })) });
+  return { changed, keptWhole };
+}
+
+app.put("/api/markets/prefs", requireRole(...BOOKING_ROLES), async (c) => {
+  const { error, acct } = await apptAccount(c);
+  if (error) return error;
+  const { userId, role } = c.get("auth");
+  if (!["admin", "pm"].includes(role)) return c.json({ error: "office_only" }, 403);
+  const b = await c.req.json().catch(() => ({}));
+  if (typeof b.noOverlap !== "boolean") return c.json({ error: "bad_value" }, 400);
+  return marketsGuard(c, async () => {
+    try {
+      await c.env.DB.prepare(`INSERT INTO market_prefs (account_id, no_overlap, updated_at) VALUES (?, ?, ?)
+        ON CONFLICT(account_id) DO UPDATE SET no_overlap = excluded.no_overlap, updated_at = excluded.updated_at`)
+        .bind(acct.id, b.noOverlap ? 1 : 0, new Date().toISOString()).run();
+    } catch (err) {
+      if (missingSchema(err)) return c.json({ error: "migration_needed", migration: "115_market_prefs" }, 503);
+      throw err;
+    }
+    await logEvent(c.env, acct.id, userId, "market.prefs", null, { noOverlap: b.noOverlap });
+    // Turning it on clears what is already doubled up, so the setting is true
+    // the moment it says it is.
+    const cleaned = b.noOverlap ? await dedupeAccountMarkets(c.env, acct.id, userId) : { changed: [], keptWhole: [] };
+    return c.json({ markets: await listMarkets(c.env, acct.id), mirror: await mirrorOf(c.env, acct.id),
+      prefs: await marketPrefsOf(c.env, acct.id), cleaned });
+  });
 });
 
 // 114. "WE SELL IN THE SAME PLACES WE WORK." On, one market -- "Where we
@@ -28309,13 +28370,22 @@ app.post("/api/markets", requireRole(...BOOKING_ROLES), async (c) => {
     const n = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM sales_markets WHERE account_id = ?`).bind(acct.id).first();
     if ((n?.n || 0) >= MAX_MARKETS) return c.json({ error: "too_many_markets" }, 409);
     const id = uid();
-    const m = v.market;
+    let m = v.market;
+    // 115. With the setting on, what another market already holds is left
+    // out, and the reply says what. Left with nothing, the save is refused
+    // rather than making a market that covers nowhere.
+    let removed = { zips: [], towns: [] };
+    if ((await marketPrefsOf(c.env, acct.id)).noOverlap) {
+      const st = stripOverlaps(m, await otherMarkets(c.env, acct.id, null));
+      if (!st.market.zips.length && !st.market.cities.length) return c.json({ error: "all_in_other_markets" }, 409);
+      m = st.market; removed = { zips: st.removedZips, towns: st.removedTowns };
+    }
     await c.env.DB.prepare(`INSERT INTO sales_markets (id, account_id, name, zips, cities, services, active, created_by)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, acct.id, m.name, JSON.stringify(m.zips), JSON.stringify(m.cities),
       JSON.stringify(m.services), m.active ? 1 : 0, userId).run();
     await logEvent(c.env, acct.id, userId, "market.created", id, { name: m.name });
     const r = await c.env.DB.prepare(`SELECT * FROM sales_markets WHERE id = ?`).bind(id).first();
-    return c.json({ market: marketToJs(r) }, 201);
+    return c.json({ market: marketToJs(r), removed }, 201);
   });
 });
 
@@ -28347,13 +28417,20 @@ app.patch("/api/markets/:id", requireRole(...BOOKING_ROLES), async (c) => {
     const v = validMarket({ name: b.name ?? was.name, zips: b.zips ?? was.zips, cities: b.cities ?? was.cities,
       services: b.services ?? was.services, active: b.active ?? was.active });
     if (!v.ok) return c.json(v, 400);
-    const m = v.market;
+    let m = v.market;
+    let removed = { zips: [], towns: [] };
+    const mirrored = mir.on && (mir.marketId === cur.id || isMirrorMarketId(acct.id, cur.id));
+    if (!mirrored && (b.zips !== undefined || b.cities !== undefined) && (await marketPrefsOf(c.env, acct.id)).noOverlap) {
+      const st = stripOverlaps(m, await otherMarkets(c.env, acct.id, cur.id));
+      if (!st.market.zips.length && !st.market.cities.length) return c.json({ error: "all_in_other_markets" }, 409);
+      m = st.market; removed = { zips: st.removedZips, towns: st.removedTowns };
+    }
     await c.env.DB.prepare(`UPDATE sales_markets SET name = ?, zips = ?, cities = ?, services = ?, active = ?,
       updated_at = CURRENT_TIMESTAMP WHERE id = ? AND account_id = ?`).bind(m.name, JSON.stringify(m.zips),
       JSON.stringify(m.cities), JSON.stringify(m.services), m.active ? 1 : 0, cur.id, acct.id).run();
     await logEvent(c.env, acct.id, userId, "market.updated", cur.id, { name: m.name });
     const r = await c.env.DB.prepare(`SELECT * FROM sales_markets WHERE id = ?`).bind(cur.id).first();
-    return c.json({ market: marketToJs(r) });
+    return c.json({ market: marketToJs(r), removed });
   });
 });
 

@@ -360,6 +360,7 @@
     "test:markets": "node --no-warnings scripts/markets-test.mjs",
     "test:viewasui": "node --no-warnings scripts/view-as-ui-test.mjs",
     "test:crmplus": "node --no-warnings scripts/crm-plus-test.mjs",
+    "test:crmperiods": "node --no-warnings scripts/crm-periods-test.mjs",
     "test:crmplusui": "node --no-warnings scripts/crm-plus-ui-test.mjs",
     "test:estimates": "node --no-warnings scripts/estimates-test.mjs",
     "test:jobrange": "node --no-warnings scripts/job-range-ui-test.mjs",

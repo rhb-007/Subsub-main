@@ -17972,6 +17972,31 @@ refactor.
   offered. `test:subtabs` (37) picks a file on the certificate and the bond.
   Putting the Edit button back fails seven assertions.
 
+- **EVERY TAB NAMES ITS PAGE, THE CRM READS OVER ANY WINDOW WITH REVENUE
+  FIRST, THE GREETING CARRIES THE DATE, AND COMMISSION IS A CARD.** Asked for
+  in one list.
+  - **The console's tab names its screen**, and the account when one is open:
+    *Accounts · Outerhome Roofing · Admin console · SubSub*.
+  - **A seat with both workspaces says Workbench**, the way the CRM's pages say
+    CRM: *Jobs · Workbench · Outerhome Roofing · SubSub*. My account names no
+    workspace. A seat with only one gets no word.
+  - **The CRM dashboard's stats and Reports read over one list of windows**
+    (`PERIODS` in `shared/crmsales.js`): Today, This week (from Monday), This
+    month, This year, Last year, All time, Custom. The dashboard opens on This
+    month and Reports on All time. **Revenue leads**: what was sold in the
+    window, counted on the day it was marked sold (not the day it was booked),
+    from each estimate's deal amount. A sale with no amount is counted and
+    said, never valued at nothing. The open pipeline is a standing and ignores
+    the window. Reports' tables and the month chart read the window's own rows
+    (`inPeriod`). `test:crmperiods` (20).
+  - **Today's date sits over the greeting** on the Workbench, CRM and
+    contractor dashboards (`Hello`), on the reader's clock and in their
+    language.
+  - **Commission is a card**: totals owed and paid, one block per sales manager
+    with an avatar and four tiles, and each sale a row (who and when, the sum,
+    paid or Mark paid). No rate set is a dashed note saying everything below
+    works out to $0.
+
 ## Working here
 
 - The app is `app/` (Vite + React, one large `App.tsx`), the API is

@@ -92,6 +92,86 @@ const median = (xs) => {
   return s.length % 2 ? s[m] : Math.round((s[m - 1] + s[m]) / 2);
 };
 
+// The windows the CRM's dashboard and Reports are read over. One list, so
+// the two pages offer the same choices and mean the same thing by each.
+export const PERIODS = [
+  { id: "day", label: "Today" },
+  { id: "week", label: "This week" },
+  { id: "mtd", label: "This month" },
+  { id: "ytd", label: "This year" },
+  { id: "lastyear", label: "Last year" },
+  { id: "all", label: "All time" },
+  { id: "custom", label: "Custom" },
+];
+const addDaysTo = (day, n) => {
+  const d = new Date(`${day}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+// {from, to} as day keys, both inclusive. "all" is open at both ends (null).
+// The week starts on Monday. A custom range typed backwards is turned round.
+export function periodRange(id, today, custom = {}) {
+  const y = Number(today.slice(0, 4));
+  if (id === "day") return { from: today, to: today };
+  if (id === "week") {
+    const back = (new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7;
+    return { from: addDaysTo(today, -back), to: today };
+  }
+  if (id === "mtd") return { from: `${today.slice(0, 7)}-01`, to: today };
+  if (id === "ytd") return { from: `${y}-01-01`, to: today };
+  if (id === "lastyear") return { from: `${y - 1}-01-01`, to: `${y - 1}-12-31` };
+  if (id === "custom") {
+    const from = DAY_RE.test(custom.from || "") ? custom.from : today;
+    const to = DAY_RE.test(custom.to || "") ? custom.to : today;
+    return from <= to ? { from, to } : { from: to, to: from };
+  }
+  return { from: null, to: null };
+}
+const inRange = (stamp, { from, to }) => {
+  const d = dayOf(stamp);
+  if (!d) return false;
+  return (!from || d >= from) && (!to || d <= to);
+};
+// The day an appointment counts for: a result (sold or not sold) on the day
+// it was recorded, anything else on the day it was booked.
+const apptDay = (a) => (["sold", "lost"].includes(a.status) ? (a.statusAt || a.updatedAt || a.createdAt) : a.createdAt);
+// What happened in a window: leads in, estimates booked, results, and the
+// money. Revenue is what was SOLD in the window, from each estimate's deal
+// amount; an estimate sold with no amount on it is counted, not valued.
+export function periodStats({ leads = [], appointments = [], range }) {
+  const live = appointments.filter((a) => a.status !== "cancelled");
+  const sold = live.filter((a) => a.status === "sold" && inRange(apptDay(a), range));
+  const lost = live.filter((a) => a.status === "lost" && inRange(apptDay(a), range));
+  const revenueCents = sold.reduce((n, a) => n + amountOf(a), 0);
+  const priced = sold.filter(amountOf).length;
+  return {
+    newLeads: leads.filter((l) => inRange(l.createdAt, range)).length,
+    booked: live.filter((a) => inRange(a.createdAt, range)).length,
+    sold: sold.length, lost: lost.length,
+    closeRate: rate(sold.length, lost.length),
+    revenueCents,
+    unpricedSold: sold.length - priced,
+    averageSaleCents: priced ? Math.round(revenueCents / priced) : null,
+  };
+}
+// The leads and appointments that fall in a window, for Reports. An
+// appointment is in by the day it counts for (above), a lead by the day it
+// arrived. "All time" is everything.
+export function inPeriod({ leads = [], appointments = [], range }) {
+  if (!range.from && !range.to) return { leads, appointments };
+  return {
+    leads: leads.filter((l) => inRange(l.createdAt, range)),
+    appointments: appointments.filter((a) => inRange(apptDay(a), range)),
+  };
+}
+// How many months a window spans, for the Sold by month chart (6 to 24).
+export function periodMonths(range, today) {
+  if (!range.from) return 12;
+  const [fy, fm] = range.from.split("-").map(Number);
+  const [ty, tm] = (range.to || today).split("-").map(Number);
+  return Math.max(1, Math.min(24, (ty - fy) * 12 + (tm - fm) + 1));
+}
+
 // The last `n` months ending with `today`'s, oldest first.
 export function lastMonths(today, n = 6) {
   const [y, m] = today.slice(0, 7).split("-").map(Number);

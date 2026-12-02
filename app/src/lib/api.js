@@ -400,6 +400,7 @@ export const api = {
   // 112. Markets, and the weather where a homeowner is.
   listMarkets: () => request("/markets"),
   setMarketMirror: (on) => request("/markets/mirror", { method: "PUT", body: JSON.stringify({ on }) }),
+  setMarketPrefs: (body) => request("/markets/prefs", { method: "PUT", body: JSON.stringify(body) }),
   createMarket: (body) => request("/markets", { method: "POST", body: JSON.stringify(body) }),
   patchMarket: (id, body) => request(`/markets/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   deleteMarket: (id) => request(`/markets/${id}`, { method: "DELETE" }),

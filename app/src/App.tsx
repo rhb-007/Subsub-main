@@ -141,7 +141,8 @@ import { rankQuotes, quoteSpread, requestState, stateLabel, quotableSubs,
 import { PACK_KINDS, inLink, SHARE_DAYS } from "../shared/docshare.js";
 import { applyFormHtml, applyLink, applyUrl, applyTargetOk, signInUrl, signInButtonHtml, signUpButtonHtml, signUpNote, signInNote, cleanHomeUrl, HOME_URL_MAX, leadFormHtml, leadFormServiceIds, LEAD_FORM_SERVICES } from "../shared/embed.js";
 import { LOST_REASONS, lostReasonLabel, dollarsToCents, centsText, salesReport, OPT_OUT_TEXT, STOP_TEXT, TEMPLATE_VARS,
-  fillTemplate, leadVars, unsubscribePathToken, TEMPLATE_CHANNELS, MAX_TEXT_TEMPLATE, webConsentText } from "../shared/crmsales.js";
+  fillTemplate, leadVars, unsubscribePathToken, TEMPLATE_CHANNELS, MAX_TEXT_TEMPLATE, webConsentText,
+  PERIODS, periodRange, periodStats, inPeriod, periodMonths } from "../shared/crmsales.js";
 import { hiresLabelFor, workingForVerb } from "../shared/hires.js";
 import { PROPOSAL_STATUSES, CLAIM_STATUSES, ROUTING_MODES, LEAD_FILE_KINDS, MAX_LEAD_FILES, MAX_IMPORT, IMPORT_FIELDS,
   COMMISSION_SOURCES, parseCsv as parseLeadCsv, guessMapping, importRow, duplicateGroups, bpsText, proposalPathToken, CRM_PLUS_TEXT } from "../shared/crmplus.js";
@@ -1841,7 +1842,14 @@ const PORTAL_PANE_NAMES = {
   dashboard: "Dashboard", jobs: "My Jobs", calendar: "My Jobs", settings: "Job Settings",
   crews: "My Crews", docs: "Compliance pack", passport: "Passport", uniforms: "Uniforms", refer: "Add a GC",
 };
-const appPageName = ({ tab, pane, crmPane, rosterMany }) => {
+const appPageName = ({ tab, pane, crmPane, rosterMany, workbench }) => {
+  // A seat with both workspaces says which one the page is in, the way the
+  // CRM's pages always have: "Jobs · Workbench · Outerhome · SubSub".
+  const ws = workbench && tab !== "appointments" && tab !== "account" ? ` · ${tt("Workbench")}` : "";
+  const named = appPageBase({ tab, pane, crmPane, rosterMany });
+  return named ? named + ws : named;
+};
+const appPageBase = ({ tab, pane, crmPane, rosterMany }) => {
   if (tab === "appointments") {
     const crm = (CRM_NAV.find(([id]) => id === crmPane) || [null, "Dashboard"])[1];
     return `${tt(crm)} · CRM`;
@@ -1986,11 +1994,17 @@ function Hello({ name, weather }) {
   // over lunch should not still say good morning.
   // The condition after the dot follows the language; the figure does not.
   const line = weatherLine(weather)?.replace(/· (.+)$/, (m, w) => `· ${tt(w)}`) || null;
+  // Today's date over the greeting, on the reader's own clock and in their
+  // language: "Wednesday, December 2".
+  const today = new Date().toLocaleDateString(uiLocale(), { weekday: "long", month: "long", day: "numeric" });
   return (
-    <h2>
-      {tt(greetingFor(new Date().getHours()))}{name ? `, ${name}` : ""}
-      {line && <span className="hello-wx" title={weather?.place || ""}>{line}</span>}
-    </h2>
+    <>
+      <p className="hello-date" data-hello-date>{today}</p>
+      <h2>
+        {tt(greetingFor(new Date().getHours()))}{name ? `, ${name}` : ""}
+        {line && <span className="hello-wx" title={weather?.place || ""}>{line}</span>}
+      </h2>
+    </>
   );
 }
 
@@ -6291,7 +6305,7 @@ export default function SubSub() {
   // Page titles), with the page in front. Only while the account's own data
   // is drawn, so a switch never names the account being left.
   usePageTitle(BUILD === "tenant" && loggedIn && hydratedFor === currentAccountId && !switchingTo
-    ? appTabTitle(appPageName({ tab, pane, crmPane, rosterMany: rosterWords(account).Many }),
+    ? appTabTitle(appPageName({ tab, pane, crmPane, rosterMany: rosterWords(account).Many, workbench: showWsSwitch }),
         PLANS[account.plan]?.branding ? account.theme?.appTitle : "", account.name)
     : "");
 
@@ -11310,6 +11324,11 @@ function SuperadminConsole({ me, admin, onRefresh, refreshing, refreshedAt,
   ];
   const [navOpen, setNavOpen] = useState(false);
   const go = (id) => { setScreen(id); setOpenId(null); setEditCompanyId(null); setNavOpen(false); setMenu(false); };
+  // The browser tab names the screen, and the account when one is open, so a
+  // row of console tabs can be told apart: "Accounts · Outerhome · Admin
+  // console · SubSub".
+  const screenName = (NAV.find(([id]) => id === screen) || [null, "Dashboard"])[1];
+  usePageTitle([screenName, open?.a?.name, "Admin console", "SubSub"].filter(Boolean).join(" · "));
 
   // ---- what is, under every tab -----------------------------------------
   // Not measured over a window -- what kind of business each live account is,
@@ -30925,9 +30944,44 @@ function AppointmentsView({ role, meId = null, ask = null, onAskUsed, onConvert,
 // ahead and what is owed. Every figure comes off the lists the screen holds,
 // through crmDashboard, and every card is a way into the list it counts.
 const FUNNEL_STAGES = ["lead", "prospect", "opportunity", "customer"];
+// The window a CRM page is read over: a row of chips, and two dates once
+// Custom is picked. The same component on the dashboard and on Reports, so
+// the two offer the same choices.
+function PeriodPicker({ period, setPeriod, custom, setCustom, allowAll = true, label }) {
+  const opts = PERIODS.filter((p) => allowAll || p.id !== "all");
+  return (
+    <div className="period-pick" data-period-pick>
+      <div className="period-chips" role="tablist" aria-label={label || "Time period"}>
+        {opts.map((p) => (
+          <button key={p.id} type="button" role="tab" aria-selected={period === p.id}
+            className={period === p.id ? "on" : ""} data-period={p.id} onClick={() => setPeriod(p.id)}>{tt(p.label)}</button>
+        ))}
+      </div>
+      {period === "custom" && (
+        <div className="period-dates">
+          <label className="fld"><span>{tt("From")}</span>
+            <input type="date" data-period-from value={custom.from || ""} onChange={(e) => setCustom({ ...custom, from: e.target.value })} /></label>
+          <label className="fld"><span>{tt("To")}</span>
+            <input type="date" data-period-to value={custom.to || ""} onChange={(e) => setCustom({ ...custom, to: e.target.value })} /></label>
+        </div>
+      )}
+    </div>
+  );
+}
+// What a window is called in a heading: "This month", or the dates.
+const periodHeading = (period, range) => {
+  if (period !== "custom") return tt(PERIODS.find((p) => p.id === period)?.label || "This month");
+  const f = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString(uiLocale(), { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+  return range.from === range.to ? f(range.from) : `${f(range.from)} – ${f(range.to)}`;
+};
+
 function CrmDashboard({ leads, appointments, followUps, meId, sales, leadsReady, onStage, onOpenAppt, onNeedsOutcome, onFollowUps }) {
   const today = dayKey();
   const d = crmDashboard({ leads, appointments, today });
+  const [period, setPeriod] = useState("mtd");
+  const [custom, setCustom] = useState({});
+  const range = periodRange(period, today, custom);
+  const ps = periodStats({ leads, appointments, range });
   const owed = followUps.filter((x) => ["due", "overdue"].includes(followUpState(x, today)));
   const mine = owed.filter((x) => !x.assigneeId || x.assigneeId === meId);
   return (
@@ -30966,16 +31020,21 @@ function CrmDashboard({ leads, appointments, followUps, meId, sales, leadsReady,
         </button>
       </section>
       <div className="crm-dash-grid">
-        <section className="crm-card" data-month>
-          <h3>This month</h3>
-          <dl className="crm-kpis">
-            <div><dt>New leads</dt><dd data-kpi="new">{leadsReady ? d.newLeadsMonth : "–"}</dd></div>
-            <div><dt>Appointments booked</dt><dd data-kpi="booked">{d.bookedMonth}</dd></div>
-            <div><dt>Sold</dt><dd data-kpi="sold">{d.soldMonth}</dd></div>
-            <div><dt>Close rate</dt><dd data-kpi="close">{d.closeRate == null ? "–" : `${d.closeRate}%`}</dd></div>
+        <section className="crm-card crm-card-wide" data-month>
+          <div className="crm-card-head">
+            <h3 data-period-heading>{periodHeading(period, range)}</h3>
+            <PeriodPicker period={period} setPeriod={setPeriod} custom={custom} setCustom={setCustom} />
+          </div>
+          <dl className="crm-kpis crm-kpis-3">
+            <div className="kpi-lead"><dt>Revenue</dt><dd data-kpi="revenue">{centsText(ps.revenueCents) || "$0"}</dd></div>
+            <div><dt>Sold</dt><dd data-kpi="sold">{ps.sold}</dd></div>
+            <div><dt>Close rate</dt><dd data-kpi="close">{ps.closeRate == null ? "–" : `${ps.closeRate}%`}</dd></div>
+            <div><dt>New leads</dt><dd data-kpi="new">{leadsReady ? ps.newLeads : "–"}</dd></div>
+            <div><dt>Appointments booked</dt><dd data-kpi="booked">{ps.booked}</dd></div>
             <div><dt>Open pipeline</dt><dd data-kpi="pipeline">{centsText(salesReport({ leads, appointments, today }).pipeline.valueCents) || "$0"}</dd></div>
           </dl>
-          {d.closeRate == null && <p className="note">The close rate shows once a visit this month is marked sold or not sold.</p>}
+          {ps.unpricedSold > 0 && <p className="note">{ps.unpricedSold === 1 ? "1 sale has no amount on it, so it isn't in revenue." : `${ps.unpricedSold} sales have no amount on them, so they aren't in revenue.`}</p>}
+          {ps.closeRate == null && <p className="note">The close rate shows once a visit in this period is marked sold or not sold.</p>}
         </section>
         <section className="crm-card" data-week>
           <h3>Next 7 days</h3>
@@ -31004,7 +31063,7 @@ function CrmDashboard({ leads, appointments, followUps, meId, sales, leadsReady,
             )}
           </ul>
         </section>
-        <section className="crm-card" data-sources>
+        <section className="crm-card crm-card-wide" data-sources>
           <h3>Where leads come from</h3>
           {!leadsReady || !d.bySource.length ? <p className="note">No leads yet.</p> : (
             <ul className="crm-bars">
@@ -32207,13 +32266,23 @@ function LostReasonPick({ onSave, onCancel, busy }) {
 // the lists the CRM already holds, so a sales manager's report is their own.
 function CrmReports({ leads, appointments, leadsReady, dealsReady }) {
   const today = dayKey();
-  const r = salesReport({ leads, appointments, today });
+  const [period, setPeriod] = useState("all");
+  const [custom, setCustom] = useState({});
+  const range = periodRange(period, today, custom);
+  const win = inPeriod({ leads, appointments, range });
+  // The open pipeline is a standing, not a window: it is what is open now.
+  const now = salesReport({ leads, appointments, today });
+  const r = { ...salesReport({ leads: win.leads, appointments: win.appointments, today: range.to || today, months: periodMonths(range, today) }), pipeline: now.pipeline };
+  const ps = periodStats({ leads, appointments, range });
   const max = Math.max(1, ...r.byMonth.map((m) => m.soldCents));
   const monthName = (m) => new Date(`${m}-15T12:00:00Z`).toLocaleDateString("en-US", { month: "short" });
   const pct = (x) => (x == null ? "–" : `${x}%`);
   return (
     <div className="crm-reports" data-reports>
       {dealsReady === false && <p className="appt-warn" role="note">Estimate amounts and lost reasons aren't set up on this database yet. Run migration 110_crm_selling.</p>}
+      <div className="crm-report-bar">
+        <PeriodPicker period={period} setPeriod={setPeriod} custom={custom} setCustom={setCustom} label="Report period" />
+      </div>
       <div className="crm-dash-grid">
         <section className="crm-card" data-report-pipeline>
           <h3>Open pipeline</h3>
@@ -32224,12 +32293,12 @@ function CrmReports({ leads, appointments, leadsReady, dealsReady }) {
             {r.pipeline.overdue ? ` ${r.pipeline.overdue} past their expected close date.` : ""}</p>
         </section>
         <section className="crm-card" data-report-totals>
-          <h3>All time</h3>
+          <h3 data-period-heading>{periodHeading(period, range)}</h3>
           <dl className="crm-kpis">
-            <div><dt>Sold</dt><dd data-kpi="sold-value">{centsText(r.totals.soldCents) || "$0"}</dd></div>
-            <div><dt>Close rate</dt><dd data-kpi="close-all">{pct(r.totals.closeRate)}</dd></div>
-            <div><dt>Average sale</dt><dd>{r.totals.averageSaleCents == null ? "–" : centsText(r.totals.averageSaleCents)}</dd></div>
-            <div><dt>Estimates</dt><dd>{r.totals.booked}</dd></div>
+            <div><dt>Revenue</dt><dd data-kpi="sold-value">{centsText(ps.revenueCents) || "$0"}</dd></div>
+            <div><dt>Close rate</dt><dd data-kpi="close-all">{pct(ps.closeRate)}</dd></div>
+            <div><dt>Average sale</dt><dd>{ps.averageSaleCents == null ? "–" : centsText(ps.averageSaleCents)}</dd></div>
+            <div><dt>Estimates booked</dt><dd>{ps.booked}</dd></div>
           </dl>
         </section>
         <section className="crm-card crm-card-wide" data-report-months>
@@ -32376,7 +32445,8 @@ function MyMarketsPane({ work = false, sell = false, accountName = "" }) {
   };
   useEffect(() => { if (sell) load(); }, [sell]); // eslint-disable-line react-hooks/exhaustive-deps
   const ctx = useMemo(() => ({ markets: data?.markets || [], ready: !!data && !data.failed,
-    migration: data?.migration || null, reload: load, mirror: data?.mirror || null }), [data]); // eslint-disable-line react-hooks/exhaustive-deps
+    migration: data?.migration || null, reload: load, mirror: data?.mirror || null, prefs: data?.prefs || null,
+    setData }), [data]); // eslint-disable-line react-hooks/exhaustive-deps
   // "We sell in the same places we work." Only where both halves are drawn.
   const [mirBusy, setMirBusy] = useState(false);
   const [mirErr, setMirErr] = useState(null);
@@ -32509,11 +32579,58 @@ function useTypedZipTowns(edit, setEdit, { taken, skipTaken, areas = false }) {
       setNote(bits.join(" "));
     } catch { /* the towns are a convenience; the ZIPs are what was typed */ }
   };
-  return { onBlur, note };
+  // Every listed ZIP's town at once, for a market or area whose ZIPs were put
+  // in before towns came with them. Same rules: a town already listed is not
+  // listed twice, and with skipTaken one another market has is left out.
+  const [filling, setFilling] = useState(false);
+  const fillAll = async () => {
+    const all = splitZips(edit?.zips).filter((z) => /^\d{5}$/.test(z));
+    if (!all.length) return;
+    setFilling(true);
+    try {
+      const towns = [];
+      for (let i = 0; i < all.length; i += 100) towns.push(...((await api.zipTowns(all.slice(i, i + 100))).towns || []));
+      all.forEach((z) => asked.current.add(z));
+      const out = townsForTyped(edit?.cities, towns, { taken, skipTaken });
+      setEdit((x) => ({ ...x, cities: out.cities }));
+      const bits = [];
+      bits.push(out.added.length ? tt("Added {list} from those ZIPs.", { list: andList(out.added.slice(0, 8)) + (out.added.length > 8 ? ` +${out.added.length - 8}` : "") })
+        : tt("Every town those ZIPs are in is already listed."));
+      if (out.skipped.length) bits.push(tt(areas ? "Left out {list}, already in another area." : "Left out {list}, already in another market.", { list: andList(out.skipped) }));
+      setNote(bits.join(" "));
+    } catch { setNote(tt("Couldn't look the towns up just now. Try again.")); }
+    finally { setFilling(false); }
+  };
+  return { onBlur, note, fillAll, filling };
 }
+// The press for that, under a ZIP box.
+const FillTownsBtn = ({ typed, zips }) => (splitZips(zips).some((z) => /^\d{5}$/.test(z)) ? (
+  <button type="button" className="link-btn fill-towns" data-fill-towns disabled={typed.filling} onClick={typed.fillAll}>
+    {typed.filling ? tt("Looking up towns…") : tt("Add the towns for these ZIPs")}</button>
+) : null);
 
 function CrmMarkets({ adding = 0, onAdd = null }) {
-  const { markets, ready, migration, reload, mirror } = React.useContext(MarketsCtx);
+  const { markets, ready, migration, reload, mirror, prefs, setData } = React.useContext(MarketsCtx);
+  // 115. KEEP MARKETS FROM OVERLAPPING: the account's setting, on by default,
+  // and enforced by the server. A database without 115 reads as on.
+  const noOverlap = prefs ? prefs.noOverlap !== false : true;
+  const [prefBusy, setPrefBusy] = useState(false);
+  const [prefNote, setPrefNote] = useState(null); // {ok, text}
+  const setNoOverlap = async (on) => {
+    setPrefBusy(true); setPrefNote(null);
+    try {
+      const r = await api.setMarketPrefs({ noOverlap: on });
+      if (setData) setData((d) => ({ ...(d || {}), ...r })); else await reload?.();
+      const ch = r.cleaned?.changed || [];
+      const bits = [];
+      if (on && ch.length) bits.push(tt(ch.length === 1 ? "Cleared what {list} shared with another market." : "Cleared what {list} shared with other markets.", { list: andList(ch.map((x) => x.name)) }));
+      else if (on) bits.push(tt("No markets overlap."));
+      if (r.cleaned?.keptWhole?.length) bits.push(tt("{list} was left as it is, because it's entirely inside other markets.", { list: andList(r.cleaned.keptWhole) }));
+      setPrefNote({ ok: true, text: bits.join(" ") });
+    } catch (e) { setPrefNote({ ok: false, text: marketErrText(e) }); }
+    finally { setPrefBusy(false); }
+  };
+  const [savedNote, setSavedNote] = useState("");
   const mirroredId = mirror?.on ? mirror.marketId : null;
   // 116. With areas, each work area is its own market, under an id made from
   // the area's ("mir_..."), so any of those follows Where you work.
@@ -32523,11 +32640,11 @@ function CrmMarkets({ adding = 0, onAdd = null }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
   const [removing, setRemoving] = useState(null);
-  useEffect(() => { if (adding) { setEdit(marketBlank()); setErr(null); setSkipTaken(true); } }, [adding]);
-  // ON BY DEFAULT: a new market leaves out every ZIP and town another market
-  // already has, so two markets do not quietly claim the same street. Off,
-  // they overlap on purpose, and the market first by name wins a lead.
-  const [skipTaken, setSkipTaken] = useState(true);
+  useEffect(() => { if (adding) { setEdit(marketBlank()); setErr(null); setSavedNote(""); } }, [adding]);
+  // The account's setting decides it: on, a market leaves out every ZIP and
+  // town another market already has. Off, they overlap on purpose, and the
+  // market first by name wins a lead.
+  const skipTaken = noOverlap;
   const taken = useMemo(() => takenBy(markets, edit?.id || null), [markets, edit?.id]);
   const typed = useTypedZipTowns(edit, setEdit, { taken, skipTaken });
   const overlap = edit ? splitZips(edit.zips).filter((z) => taken.zips.has(z)) : [];
@@ -32536,7 +32653,9 @@ function CrmMarkets({ adding = 0, onAdd = null }) {
     const v = validMarket(edit);
     if (!v.ok) { setErr(v); setBusy(false); return; }
     try {
-      if (edit.id) await api.patchMarket(edit.id, v.market); else await api.createMarket(v.market);
+      const r = edit.id ? await api.patchMarket(edit.id, v.market) : await api.createMarket(v.market);
+      const gone = [...(r?.removed?.zips || []), ...(r?.removed?.towns || [])];
+      setSavedNote(gone.length ? tt("Saved. Left out {list}, already in another market.", { list: andList(gone.slice(0, 6)) + (gone.length > 6 ? ` +${gone.length - 6}` : "") }) : "");
       setEdit(null); await reload();
     } catch (e) { setErr(e); }
     finally { setBusy(false); }
@@ -32549,6 +32668,20 @@ function CrmMarkets({ adding = 0, onAdd = null }) {
   return (
     <div className="crm-markets" data-markets>
       {migration && <p className="appt-warn" role="note">Markets aren't set up on this database yet. Run migration {migration}.</p>}
+      {ready && !migration && (
+        <label className={`mm-same market-pref ${noOverlap ? "on" : ""}`} data-market-nooverlap>
+          <input type="checkbox" checked={noOverlap} disabled={prefBusy || !!prefs?.migration} data-market-nooverlap-box
+            onChange={(e) => setNoOverlap(e.target.checked)} />
+          <span>
+            <b>{tt("Keep markets from overlapping")}</b>
+            <span className="mm-same-note">{prefs?.migration ? tt("Run migration {m} to turn this off.", { m: prefs.migration })
+              : noOverlap ? tt("A ZIP or a town belongs to one market. Adding a market leaves out what another already has.")
+              : tt("Markets may share ZIPs and towns. A lead in two goes to whichever comes first by name.")}</span>
+            {prefNote && <span className={prefNote.ok ? "zipfill-ok" : "form-err"} role={prefNote.ok ? "status" : "alert"} data-market-pref-note>{prefNote.text}</span>}
+          </span>
+        </label>
+      )}
+      {!edit && savedNote && <p className="zipfill-ok" role="status" data-market-saved-note>{savedNote}</p>}
       {edit && (
         <div className="lc-form market-form" data-market-form>
           <label className="fld">Market name<input value={edit.name} data-market-name placeholder="South Sound" disabled={fromArea(edit.id)}
@@ -32559,14 +32692,15 @@ function CrmMarkets({ adding = 0, onAdd = null }) {
               : tt("This market's ZIPs and towns follow Where you work, so change them there. Its name, services and whether it's active are yours to change here.")}</p>
           ) : <>
           {taken.zips.size + taken.towns.size > 0 && (
-            <label className="appt-check market-skip" data-market-skip>
-              <input type="checkbox" checked={skipTaken} onChange={(e) => setSkipTaken(e.target.checked)} />
-              {tt("Leave out ZIPs and towns already in another market")}</label>
+            <p className="fld-note market-skip" data-market-skip>{noOverlap
+              ? tt("ZIPs and towns already in another market are left out.")
+              : tt("Markets may overlap: a lead in two goes to whichever comes first by name.")}</p>
           )}
           <ZipFill edit={edit} setEdit={setEdit} skipTaken={skipTaken} taken={taken} />
           <label className="fld">ZIP codes <span className="fld-note">separate with commas or spaces</span>
             <textarea rows={2} value={edit.zips} data-market-zips placeholder="98402, 98403, 98405"
               onBlur={typed.onBlur} onChange={(e) => setEdit({ ...edit, zips: e.target.value })} /></label>
+          <FillTownsBtn typed={typed} zips={edit.zips} />
           {typed.note && <p className="zipfill-ok" role="status" data-typed-towns>{typed.note}</p>}
           {overlap.length > 0 && (
             <p className="appt-warn" role="note" data-market-overlap>{tt(overlap.length === 1 ? "{list} is also in {markets}. A lead there goes to whichever market comes first by name."
@@ -33980,22 +34114,46 @@ function CrmCommissions({ role }) {
     finally { setBusy(""); }
   };
   const noRate = d.settings.commissionBps == null && !Object.keys(d.settings.repCommissionBps || {}).length;
+  const sum = (k) => d.report.reduce((n, r) => n + (r[k] || 0), 0);
   return (
-    <section className="crm-report-card crm-commissions" data-crm-commissions>
-      <h3>Commission</h3>
-      {noRate && <p className="note">No commission rate is set. {["admin", "pm"].includes(role) ? "Set one on Setup → Commission." : "The office sets it."}</p>}
+    <section className="crm-card crm-commissions" data-crm-commissions>
+      <div className="comm-top">
+        <h3>Commission</h3>
+        {d.report.length > 0 && (
+          <span className="comm-total" data-comm-total>Owed <b>{centsText(sum("owedCents")) || "$0"}</b> · paid {centsText(sum("paidCents")) || "$0"}</span>
+        )}
+      </div>
+      {noRate && (
+        <p className="comm-norate" role="note" data-comm-norate><Percent size={16} />
+          <span>No commission rate is set, so everything below works out to $0. {["admin", "pm"].includes(role) ? "Set one on Setup → Commission." : "The office sets it."}</span></p>
+      )}
       {!d.report.length && <p className="note">No sales yet.</p>}
       {d.report.map((r) => (
         <div key={r.repId} className="comm-rep" data-comm-rep={r.repId}>
-          <p className="comm-head"><b>{r.repName}</b> · {r.sales} sale{r.sales === 1 ? "" : "s"} · {centsText(r.valueCents) || "$0"} sold ·
-            owed <b data-comm-owed>{centsText(r.owedCents) || "$0"}</b> · paid {centsText(r.paidCents) || "$0"}{r.unpriced ? ` · ${r.unpriced} with no value yet` : ""}</p>
+          <div className="comm-rep-head">
+            <span className="comm-av" aria-hidden="true">{String(r.repName || "?").split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase()}</span>
+            <b className="comm-name">{r.repName}</b>
+            {r.unpriced > 0 && <span className="tn-chip">{r.unpriced} with no value yet</span>}
+          </div>
+          <dl className="crm-kpis comm-kpis">
+            <div><dt>Sales</dt><dd>{r.sales}</dd></div>
+            <div><dt>Sold</dt><dd>{centsText(r.valueCents) || "$0"}</dd></div>
+            <div className="kpi-lead"><dt>Owed</dt><dd data-comm-owed>{centsText(r.owedCents) || "$0"}</dd></div>
+            <div><dt>Paid</dt><dd>{centsText(r.paidCents) || "$0"}</dd></div>
+          </dl>
           <ul className="comm-rows">
             {r.rows.map((x) => (
               <li key={x.appointmentId} data-comm-row={x.appointmentId}>
-                <span>{x.who} · {apptWhenText(x.date).replace(/^(\w+), /, "")}</span>
-                <span>{x.valueCents != null ? `${centsText(x.valueCents)} (${COMMISSION_SOURCES[x.valueSource] || ""})` : "No value yet"} × {bpsText(x.bps) || "0%"} = <b>{centsText(x.amountCents) || "$0"}</b></span>
-                {x.paid ? <span className="tn-chip ok">Paid {stampDay(x.paid.paidAt)}{x.paid.reference ? ` · ${x.paid.reference}` : ""}</span>
-                  : role === "admin" && x.amountCents > 0 ? <button className="btn-ghost" data-pay-comm disabled={!!busy} onClick={() => pay(x)}>Mark paid</button> : null}
+                <span className="comm-who"><b>{x.who}</b><small>{apptWhenText(x.date).replace(/^(\w+), /, "")}</small></span>
+                <span className="comm-calc">
+                  {x.valueCents != null ? <>{centsText(x.valueCents)} <small>{COMMISSION_SOURCES[x.valueSource] || ""}</small></> : <small>No value yet</small>}
+                  <span className="comm-x">× {bpsText(x.bps) || "0%"} =</span> <b>{centsText(x.amountCents) || "$0"}</b>
+                </span>
+                <span className="comm-act">
+                  {x.paid ? <span className="tn-chip ok">Paid {stampDay(x.paid.paidAt)}{x.paid.reference ? ` · ${x.paid.reference}` : ""}</span>
+                    : role === "admin" && x.amountCents > 0 ? <button className="btn-ghost" data-pay-comm disabled={!!busy} onClick={() => pay(x)}>Mark paid</button>
+                    : <span className="tn-chip">Not paid</span>}
+                </span>
               </li>
             ))}
           </ul>
@@ -42763,7 +42921,8 @@ function MyCoverage({ sub, onSave }) {
             <label className="fld">{tt("ZIP codes")} <span className="fld-note">{tt("separate with commas or spaces")}</span>
               <textarea rows={2} value={edit.zips} data-area-zips placeholder="98101, 98102, 98103"
                 onBlur={typed.onBlur} onChange={(e) => setEdit({ ...edit, zips: e.target.value })} /></label>
-            {typed.note && <p className="zipfill-ok" role="status">{typed.note}</p>}
+            <FillTownsBtn typed={typed} zips={edit.zips} />
+            {typed.note && <p className="zipfill-ok" role="status" data-typed-towns>{typed.note}</p>}
             {overlap.length > 0 && (
               <p className="appt-warn" role="note" data-area-overlap>{tt(overlap.length === 1 ? "{list} is also in {areas}." : "{list} are also in {areas}.",
                 { list: andList(overlap.slice(0, 5)) + (overlap.length > 5 ? ` +${overlap.length - 5}` : ""), areas: andList([...new Set(overlap.map((z) => taken.zips.get(z)))]) })}</p>
@@ -58601,6 +58760,24 @@ button.job-insp:hover{border-color:#2f5577}
 .crm-kpis div{padding:10px;border-radius:10px;background:var(--paper)}
 .crm-kpis dt{font-size:12.5px;color:var(--ink-soft)}
 .crm-kpis dd{margin:2px 0 0;font:800 22px Inter,sans-serif}
+.fill-towns{align-self:flex-start;margin:-4px 0 4px;font-size:13.5px}
+.market-pref{margin:0 0 14px}
+.hello-date{margin:0 0 4px;font:700 12.5px Inter,sans-serif;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-soft)}
+.crm-kpis-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.crm-kpis .kpi-lead{background:var(--brand-soft,#e8f1ec)}
+.crm-kpis .kpi-lead dd{color:var(--brand)}
+@media (max-width:560px){.crm-kpis-3{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.crm-card-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:10px 16px;margin-bottom:12px}
+.crm-card-head h3{margin:6px 0 0}
+.period-pick{display:flex;flex-direction:column;gap:10px;min-width:0;max-width:100%}
+.period-chips{display:flex;gap:4px;padding:4px;border-radius:12px;background:var(--paper);border:1px solid var(--line);overflow-x:auto;scrollbar-width:none;max-width:100%}
+.period-chips::-webkit-scrollbar{display:none}
+.period-chips button{flex:none;min-height:36px;padding:0 12px;border:0;border-radius:9px;background:none;font:700 13px Inter,sans-serif;color:var(--ink-soft);cursor:pointer;white-space:nowrap}
+.period-chips button.on{background:var(--ink);color:#fff}
+.period-dates{display:flex;gap:10px;flex-wrap:wrap}
+.period-dates .fld{flex:1 1 150px;margin:0}
+.crm-report-bar{display:flex;justify-content:flex-end;margin:0 0 14px}
+@media (max-width:560px){.crm-report-bar{justify-content:stretch}.crm-report-bar .period-pick{width:100%}}
 .crm-mini{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
 .crm-mini button{display:flex;flex-wrap:wrap;align-items:center;gap:8px;width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card);text-align:left;cursor:pointer;font-size:14px}
 .crm-mini-when{font-weight:700}
@@ -58714,8 +58891,28 @@ button.job-insp:hover{border-color:#2f5577}
 .routing-reps{display:flex;flex-wrap:wrap;gap:12px;border:1px solid var(--line);border-radius:10px;padding:10px}
 .routing-markets{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
 .crm-plus-setup{display:flex;flex-direction:column;gap:12px;margin-top:12px}
-.comm-rep{margin:10px 0}
-.comm-rows li{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding:6px 0}
+.crm-commissions{margin-top:14px}
+.comm-top{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 14px}
+.comm-top h3{margin:0}
+.comm-total{font-size:14px;color:var(--ink-soft)}
+.comm-total b{color:var(--ink);font-size:16px}
+.comm-norate{display:flex;gap:10px;align-items:flex-start;margin:0;padding:10px 12px;border-radius:10px;background:var(--paper);border:1px dashed var(--line);font-size:13.5px;color:var(--ink-soft)}
+.comm-norate svg{flex:none;margin-top:2px;color:var(--ink-soft)}
+.comm-rep{border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:12px;background:var(--card)}
+.comm-rep-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.comm-av{flex:none;display:flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:50%;background:var(--ink);color:#fff;font:800 12.5px Inter,sans-serif}
+.comm-name{font-size:15.5px}
+.comm-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media (max-width:560px){.comm-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.comm-rows{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.comm-rows li{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1.6fr) auto;gap:6px 14px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.comm-rows li:last-child{border-bottom:0}
+.comm-who{display:flex;flex-direction:column;min-width:0}
+.comm-who small,.comm-calc small{color:var(--ink-soft);font-size:12.5px}
+.comm-calc{font-size:14px;text-align:right}
+.comm-x{color:var(--ink-soft);margin-left:4px}
+.comm-act{justify-self:end}
+@media (max-width:560px){.comm-rows li{grid-template-columns:1fr auto}.comm-calc{grid-column:1 / -1;text-align:left;order:3}}
 .appt-text-reminder{display:inline-flex;gap:6px;align-items:center;margin:8px 0}
 .prop-table{width:100%;border-collapse:collapse;margin:14px 0;font-variant-numeric:tabular-nums}
 .prop-table th,.prop-table td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line)}

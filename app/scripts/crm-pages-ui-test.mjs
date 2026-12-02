@@ -149,9 +149,22 @@ try {
   await wait(400);
 
   console.log("\n-- the dashboard --");
-  const hello = await page.evaluate(() => document.querySelector("[data-crm-hello]")?.innerText || "");
+  const hello = await page.evaluate(() => document.querySelector("[data-crm-hello] h2")?.innerText || "");
   t.ck("it opens on a greeting with their name", /^(Good (morning|afternoon|evening)|Still up), Richard/.test(hello.trim()), hello);
-  t.ck("and a seller's line: get after it, and what is on today", /Get after it!/.test(hello) && /1 estimate on the calendar today/.test(hello), hello);
+  const helloDate = await page.evaluate(() => document.querySelector("[data-crm-hello] [data-hello-date]")?.innerText || "");
+  const wantDate = new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+  t.ck("today's date sits over the greeting", helloDate.toLowerCase() === wantDate.toLowerCase(), `${helloDate} / ${wantDate}`);
+  const helloAll = await page.evaluate(() => document.querySelector("[data-crm-hello]")?.innerText || "");
+  t.ck("and a seller's line: get after it, and what is on today", /Get after it!/.test(helloAll) && /1 estimate on the calendar today/.test(helloAll), helloAll);
+  const kpis0 = await page.evaluate(() => ({ head: document.querySelector("[data-month] [data-period-heading]")?.innerText || "",
+    rev: !!document.querySelector("[data-month] [data-kpi='revenue']"), chips: [...document.querySelectorAll("[data-month] [data-period]")].map((b) => b.dataset.period) }));
+  t.ck("the stats card says its window and carries revenue", kpis0.head === "This month" && kpis0.rev, JSON.stringify(kpis0));
+  t.ck("it can be read over today, this week, this month, this year, last year and custom", ["day","week","mtd","ytd","lastyear","custom"].every((x) => kpis0.chips.includes(x)), kpis0.chips.join());
+  await click(page, "[data-month] [data-period='ytd']"); await wait(150);
+  t.ck("picking This year retitles it", (await page.evaluate(() => document.querySelector("[data-month] [data-period-heading]")?.innerText)) === "This year");
+  await click(page, "[data-month] [data-period='custom']"); await wait(150);
+  t.ck("Custom asks for two dates", !!(await page.$("[data-month] [data-period-from]")) && !!(await page.$("[data-month] [data-period-to]")));
+  await click(page, "[data-month] [data-period='mtd']"); await wait(150);
   t.ck("its button is New lead", (await headBtns(page)).join() === "New lead", (await headBtns(page)).join());
 
   console.log("\n-- the Add menu --");

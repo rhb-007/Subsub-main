@@ -92,6 +92,7 @@ export function marketErrText(e) {
   if (code === "city_needs_state") return `Add the state to ${e.body?.value ?? e.value ?? "that town"}, like "Tacoma, WA".`;
   if (code === "too_many_cities") return `A market can list up to ${MAX_MARKET_CITIES} towns.`;
   if (code === "coverage_required") return "Add at least one ZIP code or town.";
+  if (code === "all_in_other_markets") return "Every ZIP and town in this market is already in another one. Add somewhere new, or turn off \"Keep markets from overlapping\".";
   if (code === "services_required") return "Pick at least one service offered there.";
   if (code === "too_many_areas") return `Where you work holds up to ${MAX_WORK_AREAS} areas.`;
   if (code === "invalid_coverage") return "That didn't save. Check each area has a name and a ZIP or a town.";
@@ -167,3 +168,39 @@ export const workAreaFor = (areas = [], where = {}) => marketFor((areas || []).m
 // always the same market and nothing needs a second table to remember it.
 export const mirrorMarketId = (accountId, areaId) => `mir_${accountId}_${areaId}`;
 export const isMirrorMarketId = (accountId, id) => String(id || "").startsWith(`mir_${accountId}_`);
+
+// KEEP MARKETS FROM OVERLAPPING. An account setting, on by default: a ZIP or a
+// town belongs to one market. Saving a market drops what another already
+// holds, and turning the setting on clears what is already doubled up, with
+// the market first by name keeping it -- the same market that wins a lead
+// there anyway, so nothing about where a lead lands moves.
+const placeKey = (c) => `${String(c.city ?? "").trim().replace(/\s+/g, " ").toLowerCase()}|${String(c.state ?? "").trim().toUpperCase()}`;
+export function stripOverlaps(market, others = []) {
+  const zips = new Set(), towns = new Set();
+  for (const o of others) {
+    for (const z of o.zips || []) zips.add(z);
+    for (const t of o.cities || []) towns.add(placeKey(t));
+  }
+  const keepZ = (market.zips || []).filter((z) => !zips.has(z));
+  const keepT = (market.cities || []).filter((t) => !towns.has(placeKey(t)));
+  return {
+    market: { ...market, zips: keepZ, cities: keepT },
+    removedZips: (market.zips || []).filter((z) => zips.has(z)),
+    removedTowns: (market.cities || []).filter((t) => towns.has(placeKey(t))).map((t) => `${t.city}, ${t.state}`),
+  };
+}
+// Every market at once, in name order: each keeps only what no market before
+// it holds. `fixed` markets (made from a work area, whose places are Where you
+// work's) are never changed and always count as holding theirs first.
+export function dedupeMarkets(markets = [], { fixed = () => false } = {}) {
+  const order = [...markets].sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  const held = order.filter(fixed);
+  const out = [];
+  for (const m of order) {
+    if (fixed(m)) continue;
+    const s = stripOverlaps(m, held);
+    if (s.removedZips.length || s.removedTowns.length) out.push({ id: m.id, name: m.name, ...s });
+    held.push(s.market);
+  }
+  return out;
+}

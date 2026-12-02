@@ -66,11 +66,11 @@ try {
   await wait(2200);
 
   console.log("\n-- with nothing set --");
-  t.ck("the dashboard tab names the page and the company", (await page.title()) === "Dashboard · Outerhome Roofing · SubSub", await page.title());
+  t.ck("the dashboard tab names the page and the company", (await page.title()) === "Dashboard · Workbench · Outerhome Roofing · SubSub", await page.title());
   await nav(page, /^Jobs/); await wait(500);
-  t.ck("Jobs names itself", (await page.title()) === "Jobs · Outerhome Roofing · SubSub", await page.title());
+  t.ck("Jobs names itself", (await page.title()) === "Jobs · Workbench · Outerhome Roofing · SubSub", await page.title());
   await nav(page, /^Subcontractors/); await wait(500);
-  t.ck("the roster names itself in the account's own word", (await page.title()) === "Subcontractors · Outerhome Roofing · SubSub", await page.title());
+  t.ck("the roster names itself in the account's own word", (await page.title()) === "Subcontractors · Workbench · Outerhome Roofing · SubSub", await page.title());
 
   console.log("\n-- the field on Branding --");
   await page.evaluate(() => document.querySelector(".user-btn")?.click()); await wait(400);
@@ -98,9 +98,9 @@ try {
 
   console.log("\n-- and every page uses it --");
   await nav(page, /^Jobs/); await wait(600);
-  t.ck("Jobs reads the new title", (await page.title()) === "Jobs · Outerhome Ops · SubSub", await page.title());
+  t.ck("Jobs reads the new title", (await page.title()) === "Jobs · Workbench · Outerhome Ops · SubSub", await page.title());
   await nav(page, /^Dashboard/); await wait(500);
-  t.ck("so does the dashboard", (await page.title()) === "Dashboard · Outerhome Ops · SubSub", await page.title());
+  t.ck("so does the dashboard", (await page.title()) === "Dashboard · Workbench · Outerhome Ops · SubSub", await page.title());
 
   t.ck("no page error", crashes.length === 0, crashes.join(" | "));
   await ctx.close();

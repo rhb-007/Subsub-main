@@ -3154,6 +3154,12 @@ CREATE TABLE IF NOT EXISTS estimate_branding (
   updated_at  TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS market_prefs (
+  account_id  TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+  no_overlap  INTEGER NOT NULL DEFAULT 1,
+  updated_at  TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS market_mirror (
   account_id  TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
   market_id   TEXT REFERENCES sales_markets(id) ON DELETE SET NULL,
