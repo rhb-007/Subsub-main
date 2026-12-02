@@ -257,6 +257,8 @@ export default {
   "does not hold up job requests, but": "no detiene las solicitudes de trabajo, pero",
   "you can't be paid without it.": "no le pueden pagar sin él.",
   "Upload": "Subir",
+  "Uploading": "Subiendo",
+  "Upload new copy": "Subir una copia nueva",
   "Change orders": "Órdenes de cambio",
   "A change to a work order you already accepted. Accepting updates your pay for that job; the original work order stays as it was.": "Un cambio a una orden de trabajo que ya aceptó. Aceptarlo actualiza su pago por ese trabajo; la orden original queda igual.",
   "Return visits": "Visitas de regreso",

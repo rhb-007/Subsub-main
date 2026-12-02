@@ -49124,6 +49124,21 @@ function RelationshipModal({ sub, hiringWord = "Contractor", onSave, onClose }) 
   );
 }
 
+// What a refused document upload on a contractor's card says. A bare "try
+// again" over a refusal that trying again cannot fix is how a staff session
+// past its thirty minutes read as a broken button last time.
+function subDocUploadErrText(e) {
+  const code = e?.body?.error || e?.code || "";
+  const msg = e?.message || "";
+  if (code === "impersonation_expired" || /impersonation_expired/.test(msg)) return "Your staff sign-in has run out. Sign in again from the console, then upload it.";
+  if (code === "too_big" || e?.status === 413) return "That file is too large to upload.";
+  if (code === "not_found" || e?.status === 404 || e?.status === 403) return "You can't add documents for them from this account any more.";
+  if (code === "migration_needed") return `The database needs migration ${e?.body?.migration || ""} before this can be stored.`.replace("  ", " ");
+  if (e?.status === 401) return "You've been signed out. Sign in again, then upload it.";
+  if (!e?.status) return "Couldn't reach SubSub just now. Check the connection and try again.";
+  return `That didn't upload (${code || e.status}). Try again.`;
+}
+
 function SubDetail({ sub, invite, onInviteSent, jobs, brand, canManage, myName, word, onAgreementChanged, onEnd, onSchedule, onSaveNotes, onEdit, onRequestDocs, onReviewDoc, onVerifyLicense, onSetAuto, onAskAuto, canEditCompany = true, canEngageHandyman = false, onChangeRelationship, onDecideApplication = null, onUploadDoc = null, startTab = "overview", onSaveCrews = null }) {
   const ready = assignReady(sub);
   const payGaps = payBlockers(sub);
@@ -49131,6 +49146,26 @@ function SubDetail({ sub, invite, onInviteSent, jobs, brand, canManage, myName, 
   const handy = engagedAs(sub.engagedAs) === "handyman";
   const [notes, setNotes] = useState(sub.notes || "");
   const [dirty, setDirty] = useState(false);
+  // UPLOADED HERE, NOT BY WAY OF EDIT. Upload used to open the three-step
+  // edit form, which sent somebody holding a certificate to another screen
+  // to find a box for it -- and for a contractor with their own login the
+  // form is locked, so the button led nowhere. The same two calls every
+  // other upload makes, awaited, with the row busy while it goes and the
+  // refusal named on the row if it does not.
+  const [upBusy, setUpBusy] = useState("");
+  const [upErr, setUpErr] = useState({ kind: "", msg: "" });
+  const uploadHere = async (kind, file) => {
+    if (!onUploadDoc || !file) return;
+    setUpBusy(kind); setUpErr({ kind: "", msg: "" });
+    try {
+      await onUploadDoc(sub.id, kind, file);
+      // Re-read rather than trust the patch: the expiry and the review state
+      // are the server's answer, not something to invent on the row.
+      onAgreementChanged?.();
+    } catch (e) {
+      setUpErr({ kind, msg: subDocUploadErrText(e) });
+    } finally { setUpBusy(""); }
+  };
   const docs = [
     { key: "insurance", label: DOC_LABELS.insurance, icon: FileText },
     { key: "bond", label: DOC_LABELS.bond, icon: Shield },
@@ -49459,19 +49494,37 @@ function SubDetail({ sub, invite, onInviteSent, jobs, brand, canManage, myName, 
                     <Clock size={11} /> Review started
                   </span>
                 )}
-                {st === "missing" ? (
+                {upBusy === d.key ? (
+                  <span className="doc-up-busy" role="status"><span className="spin-ring" aria-hidden="true" /> {tt("Uploading")}{"\u2026"}</span>
+                ) : st === "missing" ? (
                   <div className="doc-row-actions">
-                    <button className="doc-add" onClick={onEdit}><Upload size={13} /> Upload</button>
+                    {onUploadDoc && (
+                      <label className="doc-add doc-up-pick"><Upload size={13} /> {tt("Upload")}
+                        <input type="file" hidden disabled={!!upBusy} onChange={(e) => {
+                          const file = e.target.files?.[0]; e.target.value = "";
+                          if (file) uploadHere(d.key, file); }} /></label>
+                    )}
                     <button className="doc-req" onClick={() => onRequestDocs(sub)}><Mail size={12} /> Request</button>
                   </div>
                 ) : (
-                  <button className={`doc-review ${st === "pending" ? "urgent" : ""}`}
-                    onClick={() => onReviewDoc(sub, d.key)}>
-                    {st === "verified" ? <><FileText size={13} /> View</>
-                      : rv?.draft ? <><Shield size={13} /> Finish review</>
-                      : <><Shield size={13} /> Review</>}
-                  </button>
+                  <div className="doc-row-actions">
+                    {/* Sent back means a new copy is wanted, so the way to give
+                        one is on the row that asks for it. */}
+                    {st === "rejected" && onUploadDoc && (
+                      <label className="doc-add doc-up-pick"><Upload size={13} /> {tt("Upload new copy")}
+                        <input type="file" hidden disabled={!!upBusy} onChange={(e) => {
+                          const file = e.target.files?.[0]; e.target.value = "";
+                          if (file) uploadHere(d.key, file); }} /></label>
+                    )}
+                    <button className={`doc-review ${st === "pending" ? "urgent" : ""}`}
+                      onClick={() => onReviewDoc(sub, d.key)}>
+                      {st === "verified" ? <><FileText size={13} /> View</>
+                        : rv?.draft ? <><Shield size={13} /> Finish review</>
+                        : <><Shield size={13} /> Review</>}
+                    </button>
+                  </div>
                 )}
+                {upErr.kind === d.key && <p className="doc-up-err" role="alert">{upErr.msg}</p>}
               </div>
             );
           })}
@@ -52079,6 +52132,12 @@ p.fld-note{margin:6px 0 0}
 .doc-file{font-size:11px;color:var(--ink-soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .doc-add{display:flex;align-items:center;gap:5px;font-size:12.5px;font-weight:600;color:var(--red);cursor:pointer;background:var(--card);border:1px solid #f0d9d1;padding:5px 10px;border-radius:7px}
 .doc-add:hover{background:#faece7}
+.doc-up-pick{cursor:pointer}
+.doc-up-busy{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:var(--ink-soft)}
+.doc-up-busy .spin-ring{width:13px;height:13px;border:2px solid var(--line);border-top-color:var(--brand);border-radius:50%;animation:docUpSpin .8s linear infinite}
+@keyframes docUpSpin{to{transform:rotate(360deg)}}
+.doc-row:has(.doc-up-err){flex-wrap:wrap}
+.doc-up-err{flex-basis:100%;margin:6px 0 0;font-size:12.5px;color:var(--red)}
 .wo-box{background:var(--paper);border:1px solid var(--line);border-radius:11px;padding:14px;margin-bottom:18px}
 .wo-box-head{display:flex;align-items:center;gap:7px;font-size:13.5px;font-weight:700;margin-bottom:11px}
 .wo-upload{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--brand);cursor:pointer;background:var(--card);border:1px dashed var(--brand);padding:10px;border-radius:9px;margin-bottom:11px}

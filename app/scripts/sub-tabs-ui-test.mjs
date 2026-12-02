@@ -62,13 +62,29 @@ const AGREEMENT = () => ({
 });
 
 const calls = [];
+const docCalls = [];
+const ON_FILE = {};
 const web = serveApp({ dir: OUT, port: WEB });
 const patched = [];
 const api = serveApi({ port: API, routes: (path, method, body) => {
   if (path.startsWith("/api/account-by-subdomain/")) return [200, acct()];
   if (path === "/api/account") return [200, acct()];
   if (path === "/api/account-users") return [200, USERS()];
-  if (path === "/api/subs") return [200, [SUB(), { ...SUB(), id: "cmp_own", engagementId: "en_own",
+  if (path.startsWith("/api/uploads/") && method === "PUT") {
+    docCalls.push(["put", path.split("/")[3]]);
+    return [200, { key: "acc_x/" + path.split("/")[3] + "/u1-file.pdf" }];
+  }
+  if (path === "/api/subs/cmp_h/documents/bond" && method === "POST") {
+    docCalls.push(["doc", "bond"]);
+    return [404, { error: "not_found" }];
+  }
+  if (path.startsWith("/api/subs/cmp_h/documents/") && method === "POST") {
+    const kind = path.split("/").pop();
+    docCalls.push(["doc", kind]); ON_FILE[kind] = body?.fileName || "file.pdf";
+    return [200, { ok: true, detail: "recorded" }];
+  }
+  if (path === "/api/subs") return [200, [{ ...SUB(), ...Object.fromEntries(Object.keys(ON_FILE).map((k) => [k, 1])),
+    docFiles: { ...ON_FILE }, docReview: Object.fromEntries(Object.keys(ON_FILE).map((k) => [k, { status: "pending" }])) }, { ...SUB(), id: "cmp_own", engagementId: "en_own",
     company: "Orca Siding", answersForItself: true, hasPortal: true,
     crews: [{ id: "c1", name: "Crew 1", members: [{ name: "Ana", role: "Lead" }] }] }]];
   if (path === "/api/subs/cmp_h" && method === "PATCH") { patched.push(body); return [200, { ok: true }]; }
@@ -161,6 +177,44 @@ try {
   t.ck("the name stays above the tabs", c?.name === true);
   t.ck("and so does whether they can work, and Assign", c?.block === true && c?.assign === true,
     JSON.stringify({ b: c?.block, a: c?.assign }));
+
+  // UPLOAD IS DONE HERE, NOT BY WAY OF EDIT. Reported: "should allow the
+  // user to upload direct from here instead of redirecting to another page".
+  // The file goes up through the same two calls, nothing else opens, and the
+  // row then reads as awaiting review.
+  {
+    const ins = await page.$('.modal .doc-row input[type=file]');
+    t.ck("a missing document's Upload is a file picker on the row", !!ins);
+    const rowOf = (k) => page.evaluate((x) => {
+      const r = [...document.querySelectorAll(".modal .doc-row")].filter((e) => e.offsetParent)
+        .find((e) => new RegExp(x, "i").test(e.querySelector(".doc-label")?.innerText || ""));
+      return r ? { text: (r.innerText || "").replace(/\s+/g, " "), err: r.querySelector(".doc-up-err")?.innerText || "" } : null;
+    }, k);
+    const pick = async (k) => {
+      const h = await page.evaluateHandle((x) => [...document.querySelectorAll(".modal .doc-row")]
+        .find((e) => new RegExp(x, "i").test(e.querySelector(".doc-label")?.innerText || ""))
+        ?.querySelector("input[type=file]"), k);
+      const el = h.asElement(); if (!el) return false;
+      await el.uploadFile(join(app, "public", "favicon.svg")); return true;
+    };
+    t.ck("the certificate row offers a picker", await pick("insurance"));
+    for (let n = 0; n < 30 && !docCalls.some((c) => c[0] === "doc" && c[1] === "insurance"); n++) await wait(150);
+    await wait(900);
+    t.ck("the file went up and was recorded against the certificate",
+      JSON.stringify(docCalls.slice(0, 2)) === '[["put","insurance"],["doc","insurance"]]', JSON.stringify(docCalls));
+    const after = await shown(page);
+    t.ck("no edit form opened", !(await page.evaluate(() => !!document.querySelector(".sf-steps"))));
+    t.ck("and the card stayed on Compliance", JSON.stringify(after?.panes) === '["compliance"]', JSON.stringify(after?.panes));
+    const r = await rowOf("insurance");
+    t.ck("the row now reads awaiting review", /Awaiting review/.test(r?.text || ""), r?.text);
+    t.ck("and names the file", /favicon\.svg/.test(r?.text || ""), r?.text);
+
+    t.ck("the bond row offers a picker", await pick("bond"));
+    for (let n = 0; n < 30 && !(await rowOf("bond"))?.err; n++) await wait(150);
+    const b = await rowOf("bond");
+    t.ck("a refused upload is named on the row", /can't add documents for them/i.test(b?.err || ""), JSON.stringify(b));
+    t.ck("and the row still reads not uploaded", /Not uploaded/.test(b?.text || ""), b?.text);
+  }
 
   await tab(page, "agreement"); await wait(800);
   const g = await shown(page);

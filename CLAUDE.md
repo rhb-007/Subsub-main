@@ -17957,6 +17957,21 @@ refactor.
   Safari's date inputs are held to their column. `test:crmplusui` measures
   every line and phase at 1280, 820 and 390px (no overlap, first box at least
   120px, nothing past the section); the old CSS fails it at 22px.
+- **A CONTRACTOR'S DOCUMENTS ARE UPLOADED FROM THEIR CARD'S COMPLIANCE TAB,
+  NOT BY WAY OF EDIT.** Reported as *"it should allow the user to upload direct
+  from here instead of redirecting to another page"*. Upload on a missing row
+  opened the three-step Edit form, which is the wrong screen for a file and, for
+  a contractor with their own login, a locked one. It is now a file picker on
+  the row, through the same two calls every other upload makes
+  (`uploadSubDoc`), awaited, with the row reading *Uploading...* while it goes.
+  The card is re-read afterward, so the row says what the server stored. A
+  refusal is named on that row (`subDocUploadErrText`). A sent-back document's
+  row also offers **Upload new copy** beside Review. It is offered for every
+  contractor the route takes it for (`mayWriteCompanyDocs`: a live engagement),
+  their own login included, because an upload is additive. Delete is still not
+  offered. `test:subtabs` (37) picks a file on the certificate and the bond.
+  Putting the Edit button back fails seven assertions.
+
 ## Working here
 
 - The app is `app/` (Vite + React, one large `App.tsx`), the API is
