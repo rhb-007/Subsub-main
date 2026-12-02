@@ -28,6 +28,7 @@ const ACCOUNT = {
 
 let state = { configured: false, connected: false, syncOn: true, blockOn: true, events: 0 };
 let refuse = false;
+const ICAL = { jobs: null, sales: null }, icalPosts = [];
 const sent = [];
 const web = serveApp({ dir: OUT, port: WEB });
 const api = serveApi({ port: API, routes: (path, method, body) => {
@@ -49,6 +50,14 @@ const api = serveApi({ port: API, routes: (path, method, body) => {
     return [200, { url: `http://sound.subsub.work:${WEB}/consent-stand-in` }];
   }
   if (path === "/api/google-calendar/sync") { sent.push(["sync"]); return [200, { inserted: 0 }]; }
+  if (path === "/api/ical" && method === "GET") return [200, { feeds: ICAL }];
+  if (path === "/api/ical" && method === "POST") {
+    icalPosts.push(body);
+    const tok = (body.reset ? "b" : "a").repeat(32);
+    ICAL[body.kind] = { kind: body.kind, url: `https://api.subsub.work/api/public/ical/${tok}.ics`, webcal: `webcal://api.subsub.work/api/public/ical/${tok}.ics`, lastReadAt: null };
+    return [201, { feed: ICAL[body.kind] }];
+  }
+  if (path.startsWith("/api/ical/") && method === "DELETE") { ICAL[path.split("/").pop()] = null; return [200, { ok: true }]; }
   if (path === "/api/account-users") return [200, [
     { id: "usr_c", name: "Chris Lee", email: "chris@sound.test", phone: null, role: "admin",
       subId: null, propertyIds: [], unit: null, hasLogin: true, inviteSentAt: null, hasAvatar: false },
@@ -174,7 +183,7 @@ try {
     t.ck("which names the SubSub Sales calendar and counts what is on it",
       /SubSub Sales/.test(p?.text || "") && /2 appointments are on your SubSub Sales calendar/.test(p?.text || ""), p?.text);
     t.ck("and says the homeowner's phone and email are left off", /phone and email are left off/.test(p?.text || ""));
-    t.ck("the busy switch says it covers estimates too", /call center is told your calendar shows you busy/.test(p?.text || ""));
+    t.ck("the busy switch says it covers estimates too", /(contact|call) center is told your calendar shows you busy/.test(p?.text || ""));
     sent.length = 0;
     await page.evaluate(() => document.querySelector("[data-gcal-sales] input")?.click());
     await wait(800);
@@ -217,6 +226,31 @@ try {
     t.ck("a tenant gets the panel", !!p, await page.evaluate(() => document.body.innerText.slice(0, 200)));
     t.ck("with the push switch and not the busy one, since nobody books a tenant",
       p?.boxes.length === 1 && /Put my SubSub jobs/.test(p.boxes[0].name || ""), JSON.stringify(p?.boxes));
+    await ctx.close();
+  }
+
+  console.log("\n-- Apple Calendar --");
+  {
+    const { ctx, page } = await visitApp(browser, { host: "sound", webPort: WEB, path: "/?gcal=connected",
+      seat: { userId: "usr_c", accountId: "acc_s" } });
+    await wait(2500);
+    const pnl = () => page.evaluate(() => {
+      const el = document.querySelector("[data-ical-panel]");
+      return el ? { rows: [...el.querySelectorAll("[data-ical-row]")].map((r) => r.dataset.icalRow), url: el.querySelector("[data-ical-url]")?.innerText || "",
+        add: el.querySelector("[data-ical-add]")?.getAttribute("href") || "", on: !!el.querySelector("[data-ical-on]") } : null;
+    });
+    let a = await pnl();
+    t.ck("Settings carries an Apple Calendar panel beside Google's", !!a && a.on, JSON.stringify(a));
+    t.ck("a property manager gets a jobs feed and no sales feed", a?.rows.join() === "jobs", JSON.stringify(a?.rows));
+    await page.evaluate(() => document.querySelector("[data-ical-row='jobs'] [data-ical-on]")?.click()); await wait(600);
+    a = await pnl();
+    t.ck("Get the address asks for one in this device's time zone", icalPosts.at(-1)?.kind === "jobs" && typeof icalPosts.at(-1)?.timeZone === "string" && icalPosts.at(-1).timeZone.length > 0, JSON.stringify(icalPosts));
+    t.ck("and shows it, with Add to Apple Calendar as a webcal link", /\/api\/public\/ical\/a{32}\.ics$/.test(a?.url || "") && a?.add.startsWith("webcal://"), JSON.stringify(a));
+    await page.evaluate(() => document.querySelector("[data-ical-row='jobs'] [data-ical-reset]")?.click()); await wait(600);
+    a = await pnl();
+    t.ck("New address replaces it", icalPosts.at(-1)?.reset === true && /b{32}\.ics$/.test(a?.url || ""), JSON.stringify(a));
+    await page.evaluate(() => document.querySelector("[data-ical-row='jobs'] [data-ical-off]")?.click()); await wait(600);
+    t.ck("Turn off takes it away", (await pnl())?.on === true);
     await ctx.close();
   }
 

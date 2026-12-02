@@ -17449,6 +17449,68 @@ function DocNotifyPanel({ notify, onSave }) {
   );
 }
 
+// 116. APPLE CALENDAR: a private address to subscribe to, one for jobs and one
+// for sales appointments, carrying what the Google sync carries. On an iPhone
+// or iPad "Add to Apple Calendar" opens the webcal:// address straight into
+// Calendar; anywhere else the address is copied and pasted into the
+// calendar's "subscribe" box. A new address turns the old one off, which is
+// the answer when somebody shared it by mistake.
+function AppleCalendarPanel({ sales = false }) {
+  const [d, setD] = useState(null);
+  const [busy, setBusy] = useState("");
+  const [err, setErr] = useState(null);
+  const [copied, setCopied] = useState("");
+  const tz = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return ""; } })();
+  const load = async () => {
+    try { setD(await api.icalFeeds()); setErr(null); }
+    catch (e) { setD(e?.body?.migration ? { migration: e.body.migration } : { failed: true }); }
+  };
+  useEffect(() => { load(); }, []);
+  const act = async (kind, how) => {
+    setBusy(`${kind}:${how}`); setErr(null); setCopied("");
+    try {
+      if (how === "off") await api.icalOff(kind);
+      else await api.icalOn(kind, { timeZone: tz, reset: how === "reset" });
+      await load();
+    } catch (e) { setErr(e); }
+    finally { setBusy(""); }
+  };
+  const copy = async (kind, url) => {
+    try { await navigator.clipboard.writeText(url); setCopied(kind); } catch { setCopied(""); }
+  };
+  const kinds = [["jobs", tt("Your jobs"), tt("Every visit on your calendar, booked or proposed.")]]
+    .concat(sales ? [["sales", tt("Your sales appointments"), tt("Estimates booked for you in the CRM.")]] : []);
+  return (
+    <div className="portal-panel settings-panel ical-panel" data-ical-panel>
+      <h4><CalendarCheck size={16} /> {tt("Apple Calendar")}</h4>
+      <p className="panel-note">{tt("Subscribe to your SubSub calendar in Apple Calendar, or any calendar that takes a subscription address. It updates by itself; Apple checks it every so often, so a change can take a little while to show.")}</p>
+      {d?.migration && <p className="appt-warn" role="note">{tt("Calendar feeds aren't set up on this database yet. Run migration {m}.", { m: d.migration })}</p>}
+      {d?.failed && <p className="form-err" role="alert">{tt("Couldn't load your calendar feeds.")} <button className="link-btn" onClick={load}>{tt("Try again")}</button></p>}
+      {d?.feeds && kinds.map(([kind, label, note]) => {
+        const f = d.feeds[kind];
+        return (
+          <div key={kind} className="ical-row" data-ical-row={kind}>
+            <div className="ical-row-head"><b>{label}</b><span className="note">{note}</span></div>
+            {f ? (<>
+              <div className="ical-url"><code data-ical-url>{f.url}</code>
+                <button type="button" className="btn-ghost" data-ical-copy onClick={() => copy(kind, f.url)}>{copied === kind ? tt("Copied") : tt("Copy")}</button></div>
+              <div className="ical-acts">
+                <a className="btn-solid" href={f.webcal} data-ical-add><CalendarCheck size={15} /> {tt("Add to Apple Calendar")}</a>
+                <button type="button" className="btn-ghost" data-ical-reset disabled={!!busy} onClick={() => act(kind, "reset")}>{busy === `${kind}:reset` ? tt("Working…") : tt("New address")}</button>
+                <button type="button" className="link-btn" data-ical-off disabled={!!busy} onClick={() => act(kind, "off")}>{tt("Turn off")}</button>
+              </div>
+              <p className="fld-note">{tt("Anybody with this address can see these events, so keep it to yourself. New address turns this one off.")}{f.lastReadAt ? ` ${tt("Last read {when}.", { when: stampDay(f.lastReadAt) })}` : ""}</p>
+            </>) : (
+              <button type="button" className="btn-solid" data-ical-on disabled={!!busy} onClick={() => act(kind, "on")}>{busy === `${kind}:on` ? tt("Working…") : tt("Get the address")}</button>
+            )}
+          </div>
+        );
+      })}
+      {err && <p className="form-err" role="alert">{err?.body?.migration ? tt("Run migration {m} first.", { m: err.body.migration }) : tt("That didn't work. Try again.")}</p>}
+    </div>
+  );
+}
+
 function GoogleCalendarPanel({ landed = null, crewSide = true }) {
   const [s, setS] = useState(null);
   const [busy, setBusy] = useState("");
@@ -25781,6 +25843,7 @@ function AccountView({ me, users, subs, jobs, brand, plan, role, canManage, mySu
       {pane === "settings" && (
         <>
           <GoogleCalendarPanel landed={gcalLanded} crewSide={role !== "tenant"} />
+          {role !== "callcenter" && <AppleCalendarPanel sales={["admin", "pm", "sales"].includes(role) && takesAppointments(accountKind)} />}
           {themeCtl && (
             <div className="portal-panel settings-panel">
               <h4>{tt("Theme")}</h4>
@@ -59035,6 +59098,13 @@ button.job-insp:hover{border-color:#2f5577}
   .lt-msg{max-width:88%}
 
 }
+.ical-row{display:flex;flex-direction:column;gap:8px;padding:12px 0;border-top:1px solid var(--line)}
+.ical-row:first-of-type{border-top:0}
+.ical-row-head{display:flex;flex-direction:column;gap:2px}
+.ical-url{display:flex;gap:8px;align-items:center;min-width:0}
+.ical-url code{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);font-size:12.5px}
+.ical-acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ical-panel h4{display:flex;align-items:center;gap:6px}
 .hello-date{margin:0 0 4px;font:700 12.5px Inter,sans-serif;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-soft)}
 .crm-kpis-3{grid-template-columns:repeat(3,minmax(0,1fr))}
 .crm-kpis .kpi-lead{background:var(--brand-soft,#e8f1ec)}

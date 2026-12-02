@@ -18048,6 +18048,29 @@ refactor.
     instead of opening. *Open lead* in the pane's header opens their record.
   `test:leadcontactui` (33); removing the row buttons fails eight.
 
+- **APPLE CALENDAR IS A PRIVATE SUBSCRIPTION ADDRESS, CARRYING EXACTLY WHAT
+  THE GOOGLE SYNC CARRIES.** Asked for as *"add outlook calendar as well as
+  ical for apple"*. Migration 116 (`ical_feeds`), `shared/ical.js`, and an
+  Apple Calendar panel under Google's in My account -> Settings.
+  - **One feed per person per kind**, Jobs and (for an admin, pm or sales
+    manager on a kind that takes appointments) Sales. The events are built by
+    the same `eventFor` / `salesEventFor` from the same `gcalItemsFor` /
+    `gcalSalesItemsFor`, so the two calendars cannot describe one visit two
+    ways and the same things are left off: no phone, no email, no tenant name.
+  - **Times are written in UTC** (via `wallToUtc`), not a named zone, because
+    a TZID needs a VTIMEZONE block. The zone used to read wall times is the
+    device's, sent when the address is made. A proposed time is TENTATIVE and
+    TRANSPARENT. Text is escaped and lines folded at 75 octets per RFC 5545.
+  - **The token is the access**: 32 random characters, `GET
+    /api/public/ical/<token>.ics`, rate-limited per token, `noindex`. An
+    unknown, malformed and turned-off token give the same 404. **New address**
+    turns the old one off (kept with `revoked_at`), and **Turn off** ends it.
+    A contact center seat gets none, the Google Calendar rule.
+  - **Add to Apple Calendar** is the `webcal://` form, which opens straight
+    into Calendar on an iPhone or iPad. It is read-only by nature, so there is
+    no busy check from it.
+  `test:ical` (30) and `test:gcalui` (41). **Paste 116** before it works.
+
 ## Working here
 
 - The app is `app/` (Vite + React, one large `App.tsx`), the API is

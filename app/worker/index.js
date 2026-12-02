@@ -28,6 +28,7 @@ import { validConsent, consentOf, validActivity, CONSENT_VERSION, AUDIO_TYPES, M
   FOLLOW_CHANNELS } from "../shared/salescrm.js";
 import { validLead, stageAfterAppointments, sourceFromBooking, stageTerm, STAGE_IDS,
   CALLCENTER_STAGES, SOURCE_IDS, sourceLabel } from "../shared/leads.js";
+import { ICAL_KINDS, icsCalendar, icalUrl, webcalUrl, icalPathToken } from "../shared/ical.js";
 import { validMarket, MAX_MARKETS, MAX_MARKET_ZIPS, marketFor, validWorkAreas, mirrorMarketId, isMirrorMarketId, stripOverlaps, dedupeMarkets } from "../shared/markets.js";
 import { parseCenter, validRadius } from "../shared/zipnear.js";
 import { zipCenter, zipsNear, ZIP_SOURCE, townOfZip, marketFromCoverage } from "../shared/zipgeo.js";
@@ -843,6 +844,10 @@ const TENANT_ALLOWED = [
   // only the caller's own row, so nothing here reaches anybody else's.
   [/^\/api\/google-calendar$/, ["GET", "PATCH", "DELETE"]],
   [/^\/api\/google-calendar\/(start|sync)$/, ["POST"]],
+  // 116. Their own calendar feed for Apple Calendar. Every route reads and
+  // writes only the caller's own feeds.
+  [/^\/api\/ical$/, ["GET", "POST"]],
+  [/^\/api\/ical\/(jobs|sales)$/, ["DELETE"]],
   // 073. How the crew gets in to their own repair: the meeting point, the
   // window and the first name and number of whoever is coming. The routes
   // check they are the tenant who has to be let in; the PUT is the sentence
@@ -932,6 +937,10 @@ const SALES_ALLOWED = [
   ...CALLCENTER_ALLOWED,
   [/^\/api\/google-calendar$/, ["GET", "PATCH", "DELETE"]],
   [/^\/api\/google-calendar\/(start|sync)$/, ["POST"]],
+  // 116. Their own calendar feed for Apple Calendar. Every route reads and
+  // writes only the caller's own feeds.
+  [/^\/api\/ical$/, ["GET", "POST"]],
+  [/^\/api\/ical\/(jobs|sales)$/, ["DELETE"]],
   // 110. Putting their own lead on a follow-up sequence, and taking them off.
   [/^\/api\/sales-leads\/[^/]+\/sequence$/, ["POST", "DELETE"]],
   // 113. Writing and sending their own proposals, and their own commission.
@@ -10588,6 +10597,7 @@ export function missingSchema(err) {
   if (/\bnotice_settings\b/i.test(m)) return "104_notice_settings";
   if (/\bsales_(consents|activities)\b/i.test(m)) return "106_sales_crm";
   if (/\bmarket_prefs\b/i.test(m)) return "115_market_prefs";
+  if (/\bical_feeds\b/i.test(m)) return "116_ical_feeds";
   if (/\bsales_markets\b/i.test(m)) return "112_markets";
   if (/\b(sales_estimate_extras|estimate_branding|market_mirror|estimate_jobs)\b/i.test(m)) return "114_estimates_mirror";
   if (/\b(sales_proposals|lead_claims|crm_settings|lead_meta|crm_views|lead_files|crm_aftercare|crm_commissions)\b/i.test(m)) return "113_crm_plus";
@@ -33503,6 +33513,98 @@ async function crewCalendarConflict(env, jobId, { date, start, end }, companyId 
   }
   return null;
 }
+
+// 116. A PRIVATE CALENDAR FEED (APPLE CALENDAR, OR ANYTHING THAT SUBSCRIBES TO
+// AN .ics ADDRESS). The person's own jobs, or their own sales appointments,
+// built from the same items and events the Google Calendar sync writes.
+// Managed by the person signed in; read by their calendar app, which holds no
+// session, through the token in the address.
+const icalFeedRow = async (env, userId, kind) => env.DB.prepare(
+  `SELECT token, kind, time_zone, created_at, last_read_at FROM ical_feeds WHERE user_id = ? AND kind = ? AND revoked_at IS NULL`
+).bind(userId, kind).first();
+const icalFeedJs = (r) => (r ? {
+  kind: r.kind, url: icalUrl(r.token), webcal: webcalUrl(icalUrl(r.token)), timeZone: r.time_zone || null,
+  createdAt: r.created_at, lastReadAt: r.last_read_at || null,
+} : null);
+const icalGuard = async (c, fn) => {
+  try { return await fn(); }
+  catch (err) {
+    if (missingSchema(err)) return c.json({ error: "migration_needed", migration: "116_ical_feeds" }, 503);
+    throw err;
+  }
+};
+
+app.get("/api/ical", async (c) => {
+  const { userId } = c.get("auth");
+  return icalGuard(c, async () => {
+    const out = {};
+    for (const k of Object.keys(ICAL_KINDS)) out[k] = icalFeedJs(await icalFeedRow(c.env, userId, k));
+    return c.json({ feeds: out });
+  });
+});
+
+// Turn a feed on, or ask for a new address (`reset`), which turns the old
+// one off: anybody still holding it gets nothing from then on.
+app.post("/api/ical", async (c) => {
+  const { userId } = c.get("auth");
+  const b = await c.req.json().catch(() => ({}));
+  if (!ICAL_KINDS[b.kind]) return c.json({ error: "bad_kind" }, 400);
+  const tz = validTimeZone(b.timeZone) || null;
+  return icalGuard(c, async () => {
+    const now = new Date().toISOString();
+    const had = await icalFeedRow(c.env, userId, b.kind);
+    if (had && !b.reset) {
+      if (tz && tz !== had.time_zone) {
+        await c.env.DB.prepare(`UPDATE ical_feeds SET time_zone = ? WHERE token = ?`).bind(tz, had.token).run();
+      }
+      return c.json({ feed: icalFeedJs({ ...had, time_zone: tz || had.time_zone }) });
+    }
+    if (had) await c.env.DB.prepare(`UPDATE ical_feeds SET revoked_at = ? WHERE token = ? AND revoked_at IS NULL`).bind(now, had.token).run();
+    const token = [...crypto.getRandomValues(new Uint8Array(32))].map((x) => "abcdefghijklmnopqrstuvwxyz0123456789"[x % 36]).join("");
+    await c.env.DB.prepare(`INSERT INTO ical_feeds (token, user_id, kind, time_zone, created_at) VALUES (?, ?, ?, ?, ?)`)
+      .bind(token, userId, b.kind, tz || had?.time_zone || null, now).run();
+    return c.json({ feed: icalFeedJs(await icalFeedRow(c.env, userId, b.kind)), replaced: !!had }, had ? 200 : 201);
+  });
+});
+
+app.delete("/api/ical/:kind", async (c) => {
+  const { userId } = c.get("auth");
+  const kind = c.req.param("kind");
+  if (!ICAL_KINDS[kind]) return c.json({ error: "bad_kind" }, 400);
+  return icalGuard(c, async () => {
+    await c.env.DB.prepare(`UPDATE ical_feeds SET revoked_at = ? WHERE user_id = ? AND kind = ? AND revoked_at IS NULL`)
+      .bind(new Date().toISOString(), userId, kind).run();
+    return c.json({ ok: true });
+  });
+});
+
+// THE FEED. Public by its nature: a calendar app polls it with no session.
+// An unknown token, a malformed one and a turned-off one all answer the same
+// 404, so the address cannot be used to ask which tokens exist.
+app.get("/api/public/ical/:token", async (c) => {
+  const token = icalPathToken(c.req.param("token"));
+  if (!token) return c.json({ error: "not_found" }, 404);
+  const rl = await rateLimit(c.env, "ical-feed", token, { limit: 120, windowMinutes: 60 });
+  if (!rl.ok) return c.json({ error: "rate_limited" }, 429);
+  let row;
+  try {
+    row = await c.env.DB.prepare(`SELECT token, user_id, kind, time_zone FROM ical_feeds WHERE token = ? AND revoked_at IS NULL`).bind(token).first();
+  } catch (err) {
+    if (missingSchema(err)) return c.json({ error: "not_found" }, 404);
+    throw err;
+  }
+  if (!row) return c.json({ error: "not_found" }, 404);
+  const tz = row.time_zone || "America/Los_Angeles";
+  const events = row.kind === "sales"
+    ? (await gcalSalesItemsFor(c.env, row.user_id)).map((item) => ({ uid: `sales-${item.appointmentId}`, ev: salesEventFor(item, tz) }))
+    : (await gcalItemsFor(c.env, row.user_id)).map((item) => ({ uid: `visit-${item.visitId}`, ev: eventFor(item, tz) }));
+  await c.env.DB.prepare(`UPDATE ical_feeds SET last_read_at = ? WHERE token = ?`).bind(new Date().toISOString(), token).run().catch(() => null);
+  return new Response(icsCalendar({ name: ICAL_KINDS[row.kind].name, events }), {
+    headers: { "Content-Type": "text/calendar; charset=utf-8", "Cache-Control": "private, max-age=300",
+      "Content-Disposition": `inline; filename="${row.kind === "sales" ? "subsub-sales" : "subsub-jobs"}.ics"`,
+      "X-Robots-Tag": "noindex", "X-Content-Type-Options": "nosniff" },
+  });
+});
 
 app.get("/api/google-calendar", async (c) => {
   const { userId } = c.get("auth");

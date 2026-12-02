@@ -3154,6 +3154,17 @@ CREATE TABLE IF NOT EXISTS estimate_branding (
   updated_at  TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS ical_feeds (
+  token         TEXT PRIMARY KEY,
+  user_id       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind          TEXT NOT NULL,
+  time_zone     TEXT,
+  created_at    TEXT NOT NULL,
+  revoked_at    TEXT,
+  last_read_at  TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_ical_feed_live ON ical_feeds(user_id, kind) WHERE revoked_at IS NULL;
+
 CREATE TABLE IF NOT EXISTS market_prefs (
   account_id  TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
   no_overlap  INTEGER NOT NULL DEFAULT 1,

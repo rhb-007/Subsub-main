@@ -373,8 +373,8 @@ WITH spec(j) AS (SELECT
   (',["m113_sales_proposals","col","sales_proposals",["id","account_id","lead_id","appointment_id","token","title","items","total_cents","notes","status","sent_at","viewed_at","signed_at","signer_name","signed_hash","declined_at","decline_note","expires_at","created_by","created_at","updated_at"]]' ||
   ',["m113_lead_claims","col","lead_claims",["lead_id","account_id","status","carrier","claim_number","adjuster_name","adjuster_phone","adjuster_meeting","approved_cents","deductible_cents","notes","updated_by","updated_at"]]' ||
   ',["m113_crm_settings","col","crm_settings",["account_id","routing_mode","routing_reps","market_reps","routing_cursor","alert_new_leads","review_url","review_delay_days","repeat_months","commission_bps","rep_commission","commission_basis","custom_fields","updated_at"]]' ||
-  ',["m113_lead_meta","col","lead_meta",["lead_id","account_id","tags","custom","updated_at"]]' ||
-  ',["m113_crm_views","col","crm_views",["id","account_id","user_id","name","filters","created_at"]]' ||
+  ',["m113_lead_meta","col","lead_meta",["lead_id","account_id","tags","custom","updated_at"]]') ||
+  (',["m113_crm_views","col","crm_views",["id","account_id","user_id","name","filters","created_at"]]' ||
   ',["m113_lead_files","col","lead_files",["id","lead_id","account_id","file_key","name","type","size","kind","source","uploaded_by","created_at"]]' ||
   ',["m113_crm_aftercare","col","crm_aftercare",["appointment_id","kind","account_id","lead_id","done_at","result"]]' ||
   ',["m113_crm_commissions","col","crm_commissions",["appointment_id","account_id","rep_user_id","value_cents","value_source","bps","amount_cents","paid_at","paid_ref","paid_by"]]') ||
@@ -382,9 +382,10 @@ WITH spec(j) AS (SELECT
   -- kept in step with Where you work.
   (',["m114_sales_estimate_extras","col","sales_estimate_extras",["proposal_id","account_id","project_type","target_start","details","schedule","tasks","cost_cents","show_logo","updated_at"]]' ||
   ',["m114_estimate_branding","col","estimate_branding",["account_id","logo_key","updated_at"]]' ||
-  ',["m114_market_mirror","col","market_mirror",["account_id","market_id","on_at","updated_at"]]' ||
-  ',["m114_estimate_jobs","col","estimate_jobs",["proposal_id","account_id","job_id","created_at"]]' ||
-  ',["m115_market_prefs","col","market_prefs",["account_id","no_overlap","updated_at"]]')) ||
+  ',["m114_market_mirror","col","market_mirror",["account_id","market_id","on_at","updated_at"]]') ||
+  (',["m114_estimate_jobs","col","estimate_jobs",["proposal_id","account_id","job_id","created_at"]]' ||
+  ',["m115_market_prefs","col","market_prefs",["account_id","no_overlap","updated_at"]]' ||
+  ',["m116_ical_feeds","col","ical_feeds",["token","user_id","kind","time_zone","created_at","revoked_at","last_read_at"]]')) ||
   ']'),
 want(name, kind, on_, cols) AS (
   SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'),

@@ -771,6 +771,9 @@ export const api = {
   // their busy times respected. Starting a connection answers Google's consent
   // address; the browser goes there and Google sends it back with ?gcal=.
   googleCalendar: () => request("/google-calendar"),
+  icalFeeds: () => request("/ical"),
+  icalOn: (kind, { timeZone = "", reset = false } = {}) => request("/ical", { method: "POST", body: JSON.stringify({ kind, timeZone, reset }) }),
+  icalOff: (kind) => request(`/ical/${kind}`, { method: "DELETE" }),
   googleCalendarStart: (body) => request("/google-calendar/start", { method: "POST", body: JSON.stringify(body) }),
   setGoogleCalendar: (body) => request("/google-calendar", { method: "PATCH", body: JSON.stringify(body) }),
   syncGoogleCalendar: () => request("/google-calendar/sync", { method: "POST" }),
