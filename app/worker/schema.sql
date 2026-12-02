@@ -3154,6 +3154,53 @@ CREATE TABLE IF NOT EXISTS estimate_branding (
   updated_at  TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS mail_connections (
+  user_id       TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  provider      TEXT NOT NULL,
+  email         TEXT NOT NULL,
+  secret_enc    TEXT,
+  smtp_host     TEXT,
+  smtp_port     INTEGER,
+  smtp_user     TEXT,
+  last_error    TEXT,
+  connected_at  TEXT NOT NULL,
+  last_used_at  TEXT
+);
+
+CREATE TABLE IF NOT EXISTS mail_states (
+  state       TEXT PRIMARY KEY,
+  user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  provider    TEXT NOT NULL,
+  return_to   TEXT,
+  time_zone   TEXT,
+  created_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  used_at     TEXT
+);
+
+CREATE TABLE IF NOT EXISTS ms_connections (
+  user_id            TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  ms_email           TEXT,
+  refresh_enc        TEXT NOT NULL,
+  time_zone          TEXT,
+  jobs_on            INTEGER NOT NULL DEFAULT 1,
+  sales_on           INTEGER NOT NULL DEFAULT 1,
+  jobs_calendar_id   TEXT,
+  sales_calendar_id  TEXT,
+  last_synced_at     TEXT,
+  last_error         TEXT,
+  connected_at       TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ms_events (
+  user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind         TEXT NOT NULL,
+  item_key     TEXT NOT NULL,
+  event_id     TEXT NOT NULL,
+  fingerprint  TEXT NOT NULL,
+  synced_at    TEXT NOT NULL,
+  PRIMARY KEY (user_id, kind, item_key)
+);
+
 CREATE TABLE IF NOT EXISTS ical_feeds (
   token         TEXT PRIMARY KEY,
   user_id       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

@@ -29,6 +29,10 @@ import { validConsent, consentOf, validActivity, CONSENT_VERSION, AUDIO_TYPES, M
 import { validLead, stageAfterAppointments, sourceFromBooking, stageTerm, STAGE_IDS,
   CALLCENTER_STAGES, SOURCE_IDS, sourceLabel } from "../shared/leads.js";
 import { ICAL_KINDS, icsCalendar, icalUrl, webcalUrl, icalPathToken } from "../shared/ical.js";
+import { buildMime, base64url, validEmail } from "../shared/mime.js";
+import { smtpSend, SMTP_PORTS } from "./smtp.js";
+import { msConfigured, msAuthUrl, msExchangeCode, msRefresh, msRefreshDead, msScopesGranted, msMe, msMessage, msSendMail,
+  msCreateCalendar, msDeleteCalendar, msInsertEvent, msPatchEvent, msDeleteEvent, msEventFrom } from "./ms.js";
 import { validMarket, MAX_MARKETS, MAX_MARKET_ZIPS, marketFor, validWorkAreas, mirrorMarketId, isMirrorMarketId, stripOverlaps, dedupeMarkets } from "../shared/markets.js";
 import { parseCenter, validRadius } from "../shared/zipnear.js";
 import { zipCenter, zipsNear, ZIP_SOURCE, townOfZip, marketFromCoverage } from "../shared/zipgeo.js";
@@ -436,6 +440,9 @@ app.use("/api/*", async (c, next) => {
     // SubSub session on it. The one-use, fifteen-minute state row is the whole
     // of what says whose calendar it is, the same shape as an invite token.
     || c.req.path === "/api/google-calendar/callback"
+    // 117. The same, for connecting Gmail to send from and for Microsoft.
+    || c.req.path === "/api/mailbox/google/callback"
+    || c.req.path === "/api/microsoft/callback"
     // The tenant equivalent, and public for the same reason: somebody
     // holding the link has no account yet -- getting one is the point. The
     // trailing slash matters: /api/tenants, the manager's roster, stays
@@ -882,6 +889,11 @@ const TENANT_ALLOWED = [
 // it until somebody decides otherwise. Its own profile and settings are here
 // because a seat that cannot sign in to its own My account is a broken login.
 const CALLCENTER_ALLOWED = [
+  // 117. The mailbox their lead emails go from. Their own row only.
+  [/^\/api\/mailbox$/, ["GET", "DELETE"]],
+  [/^\/api\/mailbox\/(google\/start|outlook|test)$/, ["POST"]],
+  [/^\/api\/mailbox\/smtp$/, ["PUT"]],
+  [/^\/api\/microsoft\/start$/, ["POST"]],
   [/^\/api\/account$/, ["GET"]],
   [/^\/api\/account-by-subdomain\/[^/]+$/, ["GET"]],
   [/^\/api\/me$/, ["PATCH"]],
@@ -935,6 +947,9 @@ const CALLCENTER_ALLOWED = [
 // person who drives to the house is the one whose diary matters.
 const SALES_ALLOWED = [
   ...CALLCENTER_ALLOWED,
+  // 117. Their own Outlook calendar, like their Google one.
+  [/^\/api\/microsoft$/, ["GET", "PATCH", "DELETE"]],
+  [/^\/api\/microsoft\/sync$/, ["POST"]],
   [/^\/api\/google-calendar$/, ["GET", "PATCH", "DELETE"]],
   [/^\/api\/google-calendar\/(start|sync)$/, ["POST"]],
   // 116. Their own calendar feed for Apple Calendar. Every route reads and
@@ -10598,6 +10613,7 @@ export function missingSchema(err) {
   if (/\bsales_(consents|activities)\b/i.test(m)) return "106_sales_crm";
   if (/\bmarket_prefs\b/i.test(m)) return "115_market_prefs";
   if (/\bical_feeds\b/i.test(m)) return "116_ical_feeds";
+  if (/\b(mail_connections|mail_states|ms_connections|ms_events)\b/i.test(m)) return "117_mail_connections";
   if (/\bsales_markets\b/i.test(m)) return "112_markets";
   if (/\b(sales_estimate_extras|estimate_branding|market_mirror|estimate_jobs)\b/i.test(m)) return "114_estimates_mirror";
   if (/\b(sales_proposals|lead_claims|crm_settings|lead_meta|crm_views|lead_files|crm_aftercare|crm_commissions)\b/i.test(m)) return "113_crm_plus";
@@ -28797,7 +28813,7 @@ app.post("/api/sales-leads/:id/messages", requireRole(...BOOKING_ROLES), async (
       try { await logEvent(c.env, acct.id, userId, "lead.email", lead.id, { messageId: r.id, direction: "outbound" }); }
       catch (err) { console.warn("[leads] contact event:", err?.message || err); }
       const sentRow = await c.env.DB.prepare(`${LEAD_MSG_SELECT} WHERE m.id = ?`).bind(r.id).first();
-      return c.json({ message: leadMessageToJs(sentRow), sent: { ok: r.ok, error: r.error } }, 201);
+      return c.json({ message: leadMessageToJs(sentRow), sent: { ok: r.ok, error: r.error, via: r.via, from: r.from, mailboxError: r.mailboxError } }, 201);
     }
     const id = uid();
     const now = new Date().toISOString();
@@ -29021,13 +29037,19 @@ async function sendLeadEmail(env, { acct, lead, subject, body, userId, sequenceI
     "List-Unsubscribe": `<${API_PUBLIC_ORIGIN}/api/public/unsubscribe/${unsubToken}>, <${unsub}>`,
     "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
   } : null;
-  const result = await sendEmail(env, { to: lead.email, subject, text: mail.text, html: mail.html, fromName: acct.name,
+  // 117. From the sender's own mailbox when they connected one, in their own
+  // name; from SubSub otherwise, or when their mailbox refuses, so a lead
+  // email is never lost to a lapsed connection. Replies still come to the CRM.
+  const own = userId ? await sendViaMailbox(env, userId, { to: lead.email, subject, text: mail.text, html: mail.html,
+    replyTo: token ? leadReplyAddress(token, domain) : null, headers, fromName: me?.name ? `${me.name} · ${acct.name}` : acct.name }) : null;
+  const result = own?.ok ? { ok: true, id: null } : await sendEmail(env, { to: lead.email, subject, text: mail.text, html: mail.html, fromName: acct.name,
     ...(token ? { replyTo: leadReplyAddress(token, domain) } : {}), ...(headers ? { headers } : {}) });
   await logMail(env, { accountId: acct.id, companyId: null, to: lead.email, kind: sequenceId ? "lead_sequence" : "lead_email",
     subject, result, sentBy: userId || null });
   await env.DB.prepare(`UPDATE lead_messages SET status = ?, error = ? WHERE id = ?`)
     .bind(result.ok ? "sent" : "failed", result.ok ? null : String(result.error || "send_failed").slice(0, 300), id).run();
-  return { id, ok: !!result.ok, error: result.ok ? null : result.error || "send_failed" };
+  return { id, ok: !!result.ok, error: result.ok ? null : result.error || "send_failed",
+    via: own?.ok ? own.via : "subsub", from: own?.ok ? own.from : null, mailboxError: own && !own.ok ? own.error : null };
 }
 const API_PUBLIC_ORIGIN = "https://api.subsub.work";
 
@@ -33366,8 +33388,9 @@ async function gcalSalesSync(env, userId) {
 // included. Background, best effort; the sweep is the backstop.
 const gcalSalesSoon = (c, userIds) => {
   const run = (async () => {
-    if (!gcalReady(c.env)) return;
-    for (const id of [...new Set((userIds || []).filter(Boolean))]) await gcalSalesSync(c.env, id);
+    if (gcalReady(c.env)) for (const id of [...new Set((userIds || []).filter(Boolean))]) await gcalSalesSync(c.env, id);
+    // 117. And their Outlook calendar, whether or not Google is set up.
+    await msSyncUsers(c.env, userIds);
   })().catch((err) => console.warn("[gcal] sales soon:", err?.message || err));
   try { c.executionCtx.waitUntil(run); } catch { /* no context in tests */ }
   return run;
@@ -33415,6 +33438,22 @@ async function gcalSyncJob(env, jobId) {
     for (const r of results || []) await gcalSync(env, r.user_id);
   } catch (err) {
     if (!missingSchema(err)) console.warn("[gcal] job sync:", err?.message || err);
+  }
+  // 117. Outlook calendars, the same people by the same rule.
+  try {
+    if (!msConfigured(env)) return;
+    const { results } = await env.DB.prepare(
+      `SELECT DISTINCT g.user_id FROM ms_connections g
+         JOIN memberships m ON m.user_id = g.user_id
+         JOIN jobs j ON j.id = ?
+         LEFT JOIN accounts a ON a.id = m.account_id
+        WHERE g.jobs_on = 1 AND (m.account_id = j.account_id
+          OR EXISTS (SELECT 1 FROM work_orders w WHERE w.job_id = j.id AND w.voided_at IS NULL
+                      AND (w.company_id = m.company_id OR w.company_id = a.company_id)))`
+    ).bind(jobId).all();
+    await msSyncUsers(env, (results || []).map((r) => r.user_id));
+  } catch (err) {
+    if (!missingSchema(err)) console.warn("[ms] job sync:", err?.message || err);
   }
 }
 const gcalSoon = (c, jobId) => {
@@ -33605,6 +33644,429 @@ app.get("/api/public/ical/:token", async (c) => {
       "X-Robots-Tag": "noindex", "X-Content-Type-Options": "nosniff" },
   });
 });
+
+// 117. SEND FROM YOUR OWN EMAIL, AND OUTLOOK CALENDAR.
+//
+// A person may connect the mailbox their lead emails go from: Gmail (Google's
+// gmail.send, which sends and reads nothing), Outlook (Microsoft's Mail.Send)
+// or any other mailbox by SMTP. With one connected, a lead email goes from it
+// in their own name and sits in their own Sent folder; the Reply-To is still
+// the CRM's reply address, so the homeowner's answer comes back to the CRM
+// Inbox as it always has. With none, or when the mailbox refuses, it goes
+// from SubSub through Resend exactly as before, and the person is told.
+const GMAIL_SCOPES = ["openid", "email", "https://www.googleapis.com/auth/gmail.send"];
+const gmailBase = (env) => String(env?.GMAIL_API_BASE || "https://gmail.googleapis.com").replace(/\/+$/, "");
+const mailGuard = async (c, fn) => {
+  try { return await fn(); }
+  catch (err) {
+    if (missingSchema(err)) return c.json({ error: "migration_needed", migration: "117_mail_connections" }, 503);
+    throw err;
+  }
+};
+const mailboxRow = (env, userId) => env.DB.prepare(`SELECT * FROM mail_connections WHERE user_id = ?`).bind(userId).first();
+const msRow = (env, userId) => env.DB.prepare(`SELECT * FROM ms_connections WHERE user_id = ?`).bind(userId).first();
+const mailboxJs = (r) => (r ? { provider: r.provider, email: r.email, smtpHost: r.smtp_host || null, smtpPort: r.smtp_port || null,
+  smtpUser: r.smtp_user || null, lastError: r.last_error || null, connectedAt: r.connected_at, lastUsedAt: r.last_used_at || null } : null);
+// Where Google and Microsoft send the browser back: this Worker's own origin,
+// which is the address registered with each of them.
+const mailRedirect = (c, path) => `${new URL(c.req.url).origin}${path}`;
+const newState = () => [...crypto.getRandomValues(new Uint8Array(32))].map((x) => x.toString(16).padStart(2, "0")).join("");
+
+// One access token per sealed refresh token, kept for its life in memory.
+const MAIL_ACCESS = new Map();
+async function mailAccessFor(env, key, sealed, refresh, dead) {
+  const hit = MAIL_ACCESS.get(`${key}:${sealed}`);
+  if (hit && hit.exp > Date.now() + 60000) return { token: hit.token };
+  const rt = await openSecret(env, sealed).catch(() => null);
+  if (!rt) return { error: "reconnect" };
+  const r = await refresh(env, rt);
+  if (!r.ok || !r.data?.access_token) return { error: dead(r) ? "reconnect" : "provider_unreachable" };
+  MAIL_ACCESS.set(`${key}:${sealed}`, { token: r.data.access_token, exp: Date.now() + (Number(r.data.expires_in) || 3600) * 1000 });
+  return { token: r.data.access_token };
+}
+const msAccess = async (env, row) => mailAccessFor(env, `ms:${row.user_id}`, row.refresh_enc, msRefresh, msRefreshDead);
+
+// SEND THROUGH THE PERSON'S OWN MAILBOX. null when they have none (or the
+// table is not there); otherwise {ok, via, error}. Never throws.
+async function sendViaMailbox(env, userId, { to, subject, text, html, replyTo = null, headers = null, fromName = "" }) {
+  let row;
+  try { row = userId ? await mailboxRow(env, userId) : null; }
+  catch (err) { if (missingSchema(err)) return null; throw err; }
+  if (!row) return null;
+  let r = { ok: false, error: "unknown" };
+  try {
+    if (row.provider === "gmail") {
+      const acc = await mailAccessFor(env, `gm:${userId}`, row.secret_enc, refreshAccess, refreshDead);
+      if (acc.error) r = { ok: false, error: acc.error };
+      else {
+        const raw = base64url(buildMime({ from: row.email, fromName, to, subject, text, html, replyTo, headers: headers || {} }));
+        let res;
+        try {
+          res = await fetch(`${gmailBase(env)}/gmail/v1/users/me/messages/send`, {
+            method: "POST", headers: { Authorization: `Bearer ${acc.token}`, "Content-Type": "application/json" },
+            body: JSON.stringify({ raw }), signal: AbortSignal.timeout(15000) });
+        } catch { res = null; }
+        r = res?.ok ? { ok: true } : { ok: false, error: res?.status === 401 || res?.status === 403 ? "reconnect" : "provider_refused" };
+      }
+    } else if (row.provider === "outlook") {
+      const ms = await msRow(env, userId);
+      const acc = ms ? await msAccess(env, ms) : { error: "reconnect" };
+      if (acc.error) r = { ok: false, error: acc.error };
+      else {
+        const res = await msSendMail(env, acc.token, msMessage({ to, subject, text, html, replyTo }));
+        r = res.ok ? { ok: true } : { ok: false, error: res.status === 401 || res.status === 403 ? "reconnect" : "provider_refused" };
+      }
+    } else if (row.provider === "smtp") {
+      const pass = await openSecret(env, row.secret_enc).catch(() => null);
+      if (!pass) r = { ok: false, error: "reconnect" };
+      else {
+        const mime = buildMime({ from: row.email, fromName, to, subject, text, html, replyTo, headers: headers || {} });
+        const s = await smtpSend(env, { host: row.smtp_host, port: row.smtp_port, user: row.smtp_user, pass, from: row.email, to, mime });
+        r = s.ok ? { ok: true } : { ok: false, error: s.error === "login_refused" ? "reconnect" : "provider_refused", detail: s.detail };
+      }
+    }
+  } catch (err) {
+    console.warn("[mailbox] send:", err?.message || err);
+    r = { ok: false, error: "provider_refused" };
+  }
+  await env.DB.prepare(`UPDATE mail_connections SET last_error = ?, last_used_at = CASE WHEN ? THEN ? ELSE last_used_at END WHERE user_id = ?`)
+    .bind(r.ok ? null : r.error, r.ok ? 1 : 0, new Date().toISOString(), userId).run().catch(() => null);
+  return { ...r, via: row.provider, from: row.email };
+}
+
+app.get("/api/mailbox", async (c) => {
+  const { userId } = c.get("auth");
+  const avail = { gmail: googleConfigured(c.env), outlook: msConfigured(c.env), smtp: sealingConfigured(c.env) };
+  return mailGuard(c, async () => c.json({ connection: mailboxJs(await mailboxRow(c.env, userId)), available: avail }));
+});
+
+// GMAIL: the trip to Google for gmail.send alone, a grant separate from the
+// calendar's, so turning one off never takes the other with it.
+app.post("/api/mailbox/google/start", async (c) => {
+  const { userId } = c.get("auth");
+  if (!googleConfigured(c.env)) return c.json({ error: "not_configured" }, 501);
+  if (!sealingConfigured(c.env)) return c.json({ error: "not_configured" }, 501);
+  if (!(await rateLimit(c.env, "mailbox-start", userId, { limit: 10, windowMinutes: 60 })).ok) return c.json({ error: "rate_limited" }, 429);
+  const b = await c.req.json().catch(() => ({}));
+  const returnTo = gcalReturnTo(b.returnTo) || `${APP_ORIGIN}/`;
+  const state = newState();
+  return mailGuard(c, async () => {
+    await c.env.DB.prepare(`INSERT INTO mail_states (state, user_id, provider, return_to) VALUES (?, ?, 'gmail', ?)`).bind(state, userId, returnTo).run();
+    const me = await c.env.DB.prepare(`SELECT email FROM users WHERE id = ?`).bind(userId).first().catch(() => null);
+    return c.json({ url: authUrl(c.env, { redirectUri: mailRedirect(c, "/api/mailbox/google/callback"), state, scopes: GMAIL_SCOPES,
+      loginHint: me?.email && !String(me.email).endsWith(".invalid") ? me.email : null }) });
+  });
+});
+
+const claimMailState = async (env, state, provider) => {
+  const st = state ? await env.DB.prepare(`SELECT * FROM mail_states WHERE state = ? AND provider = ?`).bind(String(state), provider).first().catch(() => null) : null;
+  if (!st) return null;
+  const ok = await env.DB.prepare(`UPDATE mail_states SET used_at = CURRENT_TIMESTAMP
+    WHERE state = ? AND used_at IS NULL AND created_at > datetime('now', '-15 minutes')`).bind(st.state).run();
+  return ok.meta?.changes ? st : { expired: true, return_to: st.return_to };
+};
+const backTo = (c, to, key, why, reason) => {
+  const u = new URL(to || `${APP_ORIGIN}/`);
+  u.searchParams.set(key, why);
+  if (reason) u.searchParams.set(`${key}_why`, reason);
+  return c.redirect(u.toString(), 302);
+};
+
+app.get("/api/mailbox/google/callback", async (c) => {
+  const q = c.req.query();
+  const st = await claimMailState(c.env, q.state, "gmail");
+  if (!st) return backTo(c, null, "mailbox", "expired");
+  if (st.expired) return backTo(c, st.return_to, "mailbox", "expired");
+  if (q.error) return backTo(c, st.return_to, "mailbox", "denied");
+  const r = await exchangeCode(c.env, { code: String(q.code || ""), redirectUri: mailRedirect(c, "/api/mailbox/google/callback") });
+  if (!r.ok || !r.data?.access_token) return backTo(c, st.return_to, "mailbox", "failed", exchangeReason(r));
+  if (!String(r.data.scope || "").split(/\s+/).includes("https://www.googleapis.com/auth/gmail.send")) {
+    await revoke(c.env, r.data.access_token);
+    return backTo(c, st.return_to, "mailbox", "missing_scope");
+  }
+  const email = idTokenEmail(r.data.id_token);
+  if (!r.data.refresh_token || !email) return backTo(c, st.return_to, "mailbox", "no_refresh");
+  const sealed = await sealSecret(c.env, r.data.refresh_token);
+  await c.env.DB.prepare(`INSERT INTO mail_connections (user_id, provider, email, secret_enc, connected_at) VALUES (?, 'gmail', ?, ?, ?)
+    ON CONFLICT(user_id) DO UPDATE SET provider = 'gmail', email = excluded.email, secret_enc = excluded.secret_enc,
+      smtp_host = NULL, smtp_port = NULL, smtp_user = NULL, last_error = NULL, connected_at = excluded.connected_at`)
+    .bind(st.user_id, email, sealed, new Date().toISOString()).run();
+  MAIL_ACCESS.set(`gm:${st.user_id}:${sealed}`, { token: r.data.access_token, exp: Date.now() + (Number(r.data.expires_in) || 3600) * 1000 });
+  return backTo(c, st.return_to, "mailbox", "connected");
+});
+
+// ANY OTHER MAILBOX, BY SMTP. The details are tried before they are kept --
+// a login the server refuses is said there and then, not on the first lead
+// email -- and the password is sealed. Port 25 is refused: Cloudflare blocks
+// it, and it is for servers rather than people.
+app.put("/api/mailbox/smtp", async (c) => {
+  const { userId } = c.get("auth");
+  if (!sealingConfigured(c.env)) return c.json({ error: "not_configured" }, 501);
+  if (!(await rateLimit(c.env, "mailbox-smtp", userId, { limit: 12, windowMinutes: 60 })).ok) return c.json({ error: "rate_limited" }, 429);
+  const b = await c.req.json().catch(() => ({}));
+  const host = String(b.host || "").trim().toLowerCase();
+  const port = Number(b.port);
+  const user = String(b.user || "").trim();
+  const email = String(b.email || "").trim();
+  const pass = String(b.password || "");
+  if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(host) || host.length > 120) return c.json({ error: "bad_host", field: "host" }, 400);
+  if (!SMTP_PORTS.includes(port)) return c.json({ error: "bad_port", field: "port" }, 400);
+  if (!validEmail(email)) return c.json({ error: "bad_email", field: "email" }, 400);
+  if (!user || user.length > 200) return c.json({ error: "bad_user", field: "user" }, 400);
+  if (!pass || pass.length > 300) return c.json({ error: "bad_password", field: "password" }, 400);
+  const t = await smtpSend(c.env, { host, port, user, pass, from: email });
+  if (!t.ok) return c.json({ error: "smtp_refused", reason: t.error, detail: t.detail || null }, 422);
+  return mailGuard(c, async () => {
+    await c.env.DB.prepare(`INSERT INTO mail_connections (user_id, provider, email, secret_enc, smtp_host, smtp_port, smtp_user, connected_at)
+      VALUES (?, 'smtp', ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(user_id) DO UPDATE SET provider = 'smtp', email = excluded.email, secret_enc = excluded.secret_enc,
+        smtp_host = excluded.smtp_host, smtp_port = excluded.smtp_port, smtp_user = excluded.smtp_user, last_error = NULL,
+        connected_at = excluded.connected_at`)
+      .bind(userId, email, await sealSecret(c.env, pass), host, port, user, new Date().toISOString()).run();
+    return c.json({ connection: mailboxJs(await mailboxRow(c.env, userId)) });
+  });
+});
+
+// Use the Microsoft connection already there as the mailbox.
+app.post("/api/mailbox/outlook", async (c) => {
+  const { userId } = c.get("auth");
+  return mailGuard(c, async () => {
+    const ms = await msRow(c.env, userId);
+    if (!ms) return c.json({ error: "not_connected" }, 404);
+    await c.env.DB.prepare(`INSERT INTO mail_connections (user_id, provider, email, connected_at) VALUES (?, 'outlook', ?, ?)
+      ON CONFLICT(user_id) DO UPDATE SET provider = 'outlook', email = excluded.email, secret_enc = NULL, smtp_host = NULL,
+        smtp_port = NULL, smtp_user = NULL, last_error = NULL, connected_at = excluded.connected_at`)
+      .bind(userId, ms.ms_email || "", new Date().toISOString()).run();
+    return c.json({ connection: mailboxJs(await mailboxRow(c.env, userId)) });
+  });
+});
+
+// A test message to themselves, through the mailbox, so "connected" is a
+// thing somebody has seen work.
+app.post("/api/mailbox/test", async (c) => {
+  const { userId } = c.get("auth");
+  if (!(await rateLimit(c.env, "mailbox-test", userId, { limit: 6, windowMinutes: 60 })).ok) return c.json({ error: "rate_limited" }, 429);
+  return mailGuard(c, async () => {
+    const row = await mailboxRow(c.env, userId);
+    if (!row) return c.json({ error: "not_connected" }, 404);
+    const me = await c.env.DB.prepare(`SELECT name FROM users WHERE id = ?`).bind(userId).first();
+    const r = await sendViaMailbox(c.env, userId, { to: row.email, subject: "SubSub test: your email is connected",
+      text: "This came from your own mailbox through SubSub. Lead emails you send from the CRM will go this way too.",
+      fromName: me?.name || "" });
+    return c.json({ ok: !!r?.ok, error: r?.ok ? null : r?.error || "provider_refused" }, r?.ok ? 200 : 502);
+  });
+});
+
+app.delete("/api/mailbox", async (c) => {
+  const { userId } = c.get("auth");
+  return mailGuard(c, async () => {
+    const row = await mailboxRow(c.env, userId);
+    if (row?.provider === "gmail") {
+      const rt = await openSecret(c.env, row.secret_enc).catch(() => null);
+      if (rt) await revoke(c.env, rt);
+    }
+    await c.env.DB.prepare(`DELETE FROM mail_connections WHERE user_id = ?`).bind(userId).run();
+    return c.json({ ok: true });
+  });
+});
+
+// --- OUTLOOK (MICROSOFT): mail and calendar on one sign-in -----------------
+const MS_KINDS = { jobs: GCAL_CALENDAR_NAME, sales: GCAL_SALES_CALENDAR_NAME };
+const msToUtc = (part) => {
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(String(part?.dateTime || ""));
+  const ms = m ? wallToUtc(m[1], m[2], part.timeZone) : null;
+  return ms == null ? null : new Date(ms).toISOString().slice(0, 19);
+};
+
+app.get("/api/microsoft", async (c) => {
+  const { userId } = c.get("auth");
+  return mailGuard(c, async () => {
+    const r = await msRow(c.env, userId);
+    const n = r ? await c.env.DB.prepare(`SELECT kind, COUNT(*) AS n FROM ms_events WHERE user_id = ? GROUP BY kind`).bind(userId).all() : { results: [] };
+    const count = Object.fromEntries((n.results || []).map((x) => [x.kind, Number(x.n)]));
+    return c.json({ configured: msConfigured(c.env), connected: !!r, email: r?.ms_email || null,
+      jobsOn: r ? !!r.jobs_on : true, salesOn: r ? !!r.sales_on : true, salesAvailable: (await gcalSalesStatus(c.env, userId, null)).available,
+      lastSyncedAt: r?.last_synced_at || null, lastError: r?.last_error || null, events: count });
+  });
+});
+
+app.post("/api/microsoft/start", async (c) => {
+  const { userId } = c.get("auth");
+  if (!msConfigured(c.env) || !sealingConfigured(c.env)) return c.json({ error: "not_configured" }, 501);
+  if (!(await rateLimit(c.env, "ms-start", userId, { limit: 10, windowMinutes: 60 })).ok) return c.json({ error: "rate_limited" }, 429);
+  const b = await c.req.json().catch(() => ({}));
+  const tz = validTimeZone(b.timeZone) || "UTC";
+  const returnTo = gcalReturnTo(b.returnTo) || `${APP_ORIGIN}/`;
+  // "mail" when they connected to send from Outlook, so the callback makes it
+  // their mailbox too; "calendar" otherwise.
+  const purpose = b.forMail ? "outlook_mail" : "outlook";
+  const state = newState();
+  return mailGuard(c, async () => {
+    await c.env.DB.prepare(`INSERT INTO mail_states (state, user_id, provider, return_to, time_zone) VALUES (?, ?, ?, ?, ?)`)
+      .bind(state, userId, purpose, returnTo, tz).run();
+    const me = await c.env.DB.prepare(`SELECT email FROM users WHERE id = ?`).bind(userId).first().catch(() => null);
+    return c.json({ url: msAuthUrl(c.env, { redirectUri: mailRedirect(c, "/api/microsoft/callback"), state,
+      loginHint: me?.email && !String(me.email).endsWith(".invalid") ? me.email : null }) });
+  });
+});
+
+app.get("/api/microsoft/callback", async (c) => {
+  const q = c.req.query();
+  let st = await claimMailState(c.env, q.state, "outlook");
+  if (!st) st = await claimMailState(c.env, q.state, "outlook_mail");
+  if (!st) return backTo(c, null, "outlook", "expired");
+  if (st.expired) return backTo(c, st.return_to, "outlook", "expired");
+  if (q.error) return backTo(c, st.return_to, "outlook", "denied");
+  const r = await msExchangeCode(c.env, { code: String(q.code || ""), redirectUri: mailRedirect(c, "/api/microsoft/callback") });
+  if (!r.ok || !r.data?.access_token) return backTo(c, st.return_to, "outlook", "failed", String(r.data?.error || (r.status ? `http_${r.status}` : "unreachable")).slice(0, 40));
+  if (!msScopesGranted(r.data.scope)) return backTo(c, st.return_to, "outlook", "missing_scope");
+  if (!r.data.refresh_token) return backTo(c, st.return_to, "outlook", "no_refresh");
+  const me = await msMe(c.env, r.data.access_token);
+  const email = me.data?.mail || me.data?.userPrincipalName || null;
+  const sealed = await sealSecret(c.env, r.data.refresh_token);
+  const now = new Date().toISOString();
+  await c.env.DB.prepare(`INSERT INTO ms_connections (user_id, ms_email, refresh_enc, time_zone, connected_at) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(user_id) DO UPDATE SET ms_email = excluded.ms_email, refresh_enc = excluded.refresh_enc, time_zone = excluded.time_zone,
+      jobs_calendar_id = NULL, sales_calendar_id = NULL, last_error = NULL, connected_at = excluded.connected_at`)
+    .bind(st.user_id, email, sealed, st.time_zone || "UTC", now).run();
+  await c.env.DB.prepare(`DELETE FROM ms_events WHERE user_id = ?`).bind(st.user_id).run();
+  if (st.provider === "outlook_mail" && email) {
+    await c.env.DB.prepare(`INSERT INTO mail_connections (user_id, provider, email, connected_at) VALUES (?, 'outlook', ?, ?)
+      ON CONFLICT(user_id) DO UPDATE SET provider = 'outlook', email = excluded.email, secret_enc = NULL, smtp_host = NULL,
+        smtp_port = NULL, smtp_user = NULL, last_error = NULL, connected_at = excluded.connected_at`).bind(st.user_id, email, now).run();
+  }
+  MAIL_ACCESS.set(`ms:${st.user_id}:${sealed}`, { token: r.data.access_token, exp: Date.now() + (Number(r.data.expires_in) || 3600) * 1000 });
+  const run = msCalSync(c.env, st.user_id).catch(() => null);
+  try { c.executionCtx.waitUntil(run); } catch { await run; }
+  return backTo(c, st.return_to, st.provider === "outlook_mail" ? "mailbox" : "outlook", "connected");
+});
+
+app.patch("/api/microsoft", async (c) => {
+  const { userId } = c.get("auth");
+  const b = await c.req.json().catch(() => ({}));
+  const sets = [], vals = [];
+  for (const [k, col] of [["jobsOn", "jobs_on"], ["salesOn", "sales_on"]]) {
+    if (b[k] === undefined) continue;
+    if (typeof b[k] !== "boolean") return c.json({ error: "bad_value", field: k }, 400);
+    sets.push(`${col} = ?`); vals.push(b[k] ? 1 : 0);
+  }
+  if (!sets.length) return c.json({ error: "nothing_to_change" }, 400);
+  return mailGuard(c, async () => {
+    const r = await msRow(c.env, userId);
+    if (!r) return c.json({ error: "not_connected" }, 404);
+    await c.env.DB.prepare(`UPDATE ms_connections SET ${sets.join(", ")} WHERE user_id = ?`).bind(...vals, userId).run();
+    const s = await msCalSync(c.env, userId);
+    return c.json({ ok: true, sync: s });
+  });
+});
+
+app.post("/api/microsoft/sync", async (c) => {
+  const { userId } = c.get("auth");
+  return mailGuard(c, async () => c.json(await msCalSync(c.env, userId)));
+});
+
+app.delete("/api/microsoft", async (c) => {
+  const { userId } = c.get("auth");
+  return mailGuard(c, async () => {
+    const r = await msRow(c.env, userId);
+    if (r) {
+      const acc = await msAccess(c.env, r);
+      if (acc.token) for (const id of [r.jobs_calendar_id, r.sales_calendar_id].filter(Boolean)) await msDeleteCalendar(c.env, acc.token, id);
+    }
+    await c.env.DB.prepare(`DELETE FROM ms_events WHERE user_id = ?`).bind(userId).run();
+    await c.env.DB.prepare(`DELETE FROM ms_connections WHERE user_id = ?`).bind(userId).run();
+    await c.env.DB.prepare(`DELETE FROM mail_connections WHERE user_id = ? AND provider = 'outlook'`).bind(userId).run();
+    return c.json({ ok: true });
+  });
+});
+
+// KEEP A PERSON'S OUTLOOK CALENDARS IN STEP: the same items the Google sync
+// reads, written to a calendar of SubSub's own per kind. A kind turned off
+// has its calendar deleted. Never throws; answers what it did.
+async function msCalSync(env, userId) {
+  const out = { inserted: 0, updated: 0, deleted: 0, error: null };
+  try {
+    if (!msConfigured(env)) return { ...out, skipped: "not_configured" };
+    const r = await msRow(env, userId);
+    if (!r) return { ...out, error: "not_connected" };
+    const acc = await msAccess(env, r);
+    if (acc.error) {
+      await env.DB.prepare(`UPDATE ms_connections SET last_error = ? WHERE user_id = ?`).bind(acc.error, userId).run();
+      return { ...out, error: acc.error };
+    }
+    const tz = r.time_zone || "UTC";
+    for (const kind of Object.keys(MS_KINDS)) {
+      const on = kind === "jobs" ? !!r.jobs_on : !!r.sales_on;
+      const col = kind === "jobs" ? "jobs_calendar_id" : "sales_calendar_id";
+      let calId = r[col];
+      if (!on) {
+        if (calId) await msDeleteCalendar(env, acc.token, calId);
+        await env.DB.prepare(`UPDATE ms_connections SET ${col} = NULL WHERE user_id = ?`).bind(userId).run();
+        await env.DB.prepare(`DELETE FROM ms_events WHERE user_id = ? AND kind = ?`).bind(userId, kind).run();
+        continue;
+      }
+      const items = kind === "jobs"
+        ? (await gcalItemsFor(env, userId)).map((it) => ({ key: String(it.visitId), ev: msEventFrom(eventFor(it, tz), msToUtc) }))
+        : (await gcalSalesItemsFor(env, userId)).map((it) => ({ key: String(it.appointmentId), ev: msEventFrom(salesEventFor(it, tz), msToUtc) }));
+      if (!items.length && !calId) continue;
+      if (!calId) {
+        const made = await msCreateCalendar(env, acc.token, MS_KINDS[kind]);
+        if (!made.ok || !made.data?.id) { out.error = "calendar_refused"; continue; }
+        calId = made.data.id;
+        await env.DB.prepare(`UPDATE ms_connections SET ${col} = ? WHERE user_id = ?`).bind(calId, userId).run();
+        await env.DB.prepare(`DELETE FROM ms_events WHERE user_id = ? AND kind = ?`).bind(userId, kind).run();
+      }
+      const { results: have } = await env.DB.prepare(`SELECT item_key, event_id, fingerprint FROM ms_events WHERE user_id = ? AND kind = ?`).bind(userId, kind).all();
+      const known = new Map((have || []).map((x) => [x.item_key, x]));
+      const now = new Date().toISOString();
+      for (const { key, ev } of items) {
+        const fp = JSON.stringify(ev);
+        const k = known.get(key);
+        known.delete(key);
+        if (k && k.fingerprint === fp) continue;
+        let res = k ? await msPatchEvent(env, acc.token, k.event_id, ev) : await msInsertEvent(env, acc.token, calId, ev);
+        // An event deleted in Outlook is written again.
+        if (k && res.status === 404) res = await msInsertEvent(env, acc.token, calId, ev);
+        if (!res.ok) { out.error = "event_refused"; continue; }
+        const evId = res.data?.id || k?.event_id;
+        await env.DB.prepare(`INSERT INTO ms_events (user_id, kind, item_key, event_id, fingerprint, synced_at) VALUES (?, ?, ?, ?, ?, ?)
+          ON CONFLICT(user_id, kind, item_key) DO UPDATE SET event_id = excluded.event_id, fingerprint = excluded.fingerprint, synced_at = excluded.synced_at`)
+          .bind(userId, kind, key, evId, fp, now).run();
+        if (k) out.updated += 1; else out.inserted += 1;
+      }
+      for (const gone of known.values()) {
+        await msDeleteEvent(env, acc.token, gone.event_id);
+        await env.DB.prepare(`DELETE FROM ms_events WHERE user_id = ? AND kind = ? AND item_key = ?`).bind(userId, kind, gone.item_key).run();
+        out.deleted += 1;
+      }
+    }
+    await env.DB.prepare(`UPDATE ms_connections SET last_synced_at = ?, last_error = ? WHERE user_id = ?`)
+      .bind(new Date().toISOString(), out.error, userId).run();
+    return out;
+  } catch (err) {
+    if (missingSchema(err)) return { ...out, skipped: "migration_needed" };
+    console.warn("[ms] sync:", err?.message || err);
+    return { ...out, error: "sync_failed" };
+  }
+}
+// Everybody connected to Outlook whose calendars this job touches, or every
+// connection on the sweep. Best effort.
+async function msSyncUsers(env, userIds) {
+  if (!msConfigured(env)) return;
+  for (const id of [...new Set((userIds || []).filter(Boolean))]) await msCalSync(env, id);
+}
+export async function msSweep(env) {
+  if (!msConfigured(env)) return { skipped: "not_configured" };
+  try {
+    const { results } = await env.DB.prepare(`SELECT user_id FROM ms_connections ORDER BY COALESCE(last_synced_at, '') LIMIT 30`).all();
+    let n = 0;
+    for (const r of results || []) { const s = await msCalSync(env, r.user_id); if (!s.error) n += 1; }
+    return { synced: n };
+  } catch (err) {
+    if (missingSchema(err)) return { skipped: "migration_needed" };
+    throw err;
+  }
+}
 
 app.get("/api/google-calendar", async (c) => {
   const { userId } = c.get("auth");
@@ -33914,7 +34376,7 @@ export default {
          ["unit-billing", unitBillingSweep], ["linked-discount", linkedDiscountSweep], ["bbb", bbbSweep],
          ["sales-crm", salesCrmSweep], ["crm-aftercare", crmAftercareSweep]]
       : [["hostnames", hostnameSweep], ["message-notify", messageNotifySweep],
-         ["held", heldSweep], ["gcal", gcalSweep], ["crm-sequences", crmSequenceSweep]];
+         ["held", heldSweep], ["gcal", gcalSweep], ["outlook", msSweep], ["crm-sequences", crmSequenceSweep]];
 
     ctx.waitUntil((async () => {
       for (const [name, run] of jobs) {

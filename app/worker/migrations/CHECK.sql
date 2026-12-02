@@ -385,7 +385,12 @@ WITH spec(j) AS (SELECT
   ',["m114_market_mirror","col","market_mirror",["account_id","market_id","on_at","updated_at"]]') ||
   (',["m114_estimate_jobs","col","estimate_jobs",["proposal_id","account_id","job_id","created_at"]]' ||
   ',["m115_market_prefs","col","market_prefs",["account_id","no_overlap","updated_at"]]' ||
-  ',["m116_ical_feeds","col","ical_feeds",["token","user_id","kind","time_zone","created_at","revoked_at","last_read_at"]]')) ||
+  ',["m116_ical_feeds","col","ical_feeds",["token","user_id","kind","time_zone","created_at","revoked_at","last_read_at"]]') ||
+  -- 117. Sending from your own email, and Outlook Calendar.
+  (',["m117_mail_connections","col","mail_connections",["user_id","provider","email","secret_enc","smtp_host","smtp_port","smtp_user","last_error","connected_at","last_used_at"]]' ||
+  ',["m117_mail_states","col","mail_states",["state","user_id","provider","return_to","time_zone","created_at","used_at"]]' ||
+  ',["m117_ms_connections","col","ms_connections",["user_id","ms_email","refresh_enc","time_zone","jobs_on","sales_on","jobs_calendar_id","sales_calendar_id","last_synced_at","last_error","connected_at"]]' ||
+  ',["m117_ms_events","col","ms_events",["user_id","kind","item_key","event_id","fingerprint","synced_at"]]')) ||
   ']'),
 want(name, kind, on_, cols) AS (
   SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'),

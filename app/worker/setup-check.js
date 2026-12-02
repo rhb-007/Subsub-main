@@ -92,6 +92,14 @@ const GROUPS = [
       + "INTEGRATION_SECRET_KEY. Unset, the Google Calendar panel says it is not set up and nothing else changes.",
   },
   {
+    id: "outlook", label: "Outlook mail and calendar (Microsoft)",
+    vars: ["MS_CLIENT_ID", "MS_CLIENT_SECRET", "INTEGRATION_SECRET_KEY"],
+    matters: "Sending lead emails from a person's own Outlook, and putting their jobs and sales appointments on "
+      + "Outlook Calendar. The app is registered in Azure (Microsoft Entra), with "
+      + "https://api.subsub.work/api/microsoft/callback as its redirect URI; refresh tokens are sealed with "
+      + "INTEGRATION_SECRET_KEY. Unset, the Outlook options say they are not set up and nothing else changes.",
+  },
+  {
     id: "gcal-redirect", label: "Google Calendar return address (only if not the default)",
     vars: ["GOOGLE_CALENDAR_REDIRECT_URI"],
     matters: "Only needed when the API is not served from api.subsub.work. It must match the Authorized "

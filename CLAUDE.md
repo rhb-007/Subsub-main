@@ -18071,6 +18071,38 @@ refactor.
     no busy check from it.
   `test:ical` (30) and `test:gcalui` (41). **Paste 116** before it works.
 
+- **A LEAD EMAIL CAN GO FROM THE PERSON'S OWN MAILBOX (GMAIL, OUTLOOK OR
+  SMTP), AND OUTLOOK CALENDAR GETS THE SAME SUBSUB JOBS AND SUBSUB SALES
+  CALENDARS GOOGLE DOES.** Asked for as a prompt to connect Gmail, Outlook or
+  IMAP/SMTP email, and Outlook Calendar beside Apple's. Migration 117
+  (`mail_connections`, `mail_states`, `ms_connections`, `ms_events`),
+  `shared/mime.js`, `worker/smtp.js`, `worker/ms.js`.
+  - **Email connect** (My account -> Settings, and Integrations, for admin,
+    pm, sales and contact-center seats on kinds that take appointments) is per
+    person. Gmail is OAuth with `gmail.send` only; Outlook is Microsoft's
+    `Mail.Send`; any other mailbox is SMTP (465 TLS, or 587/2525 with STARTTLS
+    required: a server that will not upgrade is refused rather than sent a
+    password in the clear). The SMTP login is tried before it is saved, and the
+    password is sealed with `INTEGRATION_SECRET_KEY`. **Send me a test** sends
+    to the person's own address.
+  - **`sendLeadEmail` tries their mailbox first and falls back to Resend**, so
+    a refused or expired connection never loses the email; the reply says
+    `via`, `from` and `mailboxError`, and the lead's flash says which way it
+    went. The unsubscribe link stays in every body. Through Outlook the
+    `List-Unsubscribe` header cannot ride along (Graph allows only `x-`
+    headers), so the link in the body is what is left.
+  - **Outlook Calendar** mirrors the Google sync through the same item
+    builders (`eventFor`, `salesEventFor`), so the two cannot describe one
+    visit two ways, with no phone or email on an event. Times go as UTC. It
+    syncs on the same triggers and on the ten-minute sweep.
+  - Field names come from `@microsoft/microsoft-graph-types` and Google's Gmail
+    discovery document. **Not verified here:** a live Google, Microsoft or SMTP
+    round trip. Setup: an Azure app with redirect
+    `https://api.subsub.work/api/microsoft/callback` and
+    `MS_CLIENT_ID`/`MS_CLIENT_SECRET`; the Google client needs the redirect
+    `https://api.subsub.work/api/mailbox/google/callback` and the
+    `gmail.send` scope. `test:mailbox` (48). **Paste 117.**
+
 ## Working here
 
 - The app is `app/` (Vite + React, one large `App.tsx`), the API is

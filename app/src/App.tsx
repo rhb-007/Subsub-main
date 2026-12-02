@@ -42,7 +42,7 @@ import {
   Crown,
   PhoneIncoming,
   PhoneOutgoing, Mic, CalendarClock, Briefcase, Tag, FileSignature, GitMerge, Bookmark,
-  Shuffle, Percent, SlidersHorizontal, Image as ImageIcon,
+  Shuffle, Percent, SlidersHorizontal, Image as ImageIcon, Server,
 } from "lucide-react";
 import { api, getAuth, setAuth, clearAuth, clearStoredAuth, hasStoredAuth, logoUrl, API_BASE, IMPERSONATION_LAPSED } from "./lib/api";
 import { inPool, shrinkPhoto } from "./lib/photoshrink.js";
@@ -6202,7 +6202,7 @@ export default function SubSub() {
   });
   const gcalAimed = useRef(false);
   useEffect(() => {
-    if (!gcalLanded || gcalAimed.current || !loggedIn) return;
+    if (!(gcalLanded || MAIL_LANDED) || gcalAimed.current || !loggedIn) return;
     gcalAimed.current = true;
     window.history.replaceState(null, "", window.location.pathname);
     setTab("account"); setOpenPane({ pane: "settings", n: Date.now() });
@@ -17449,6 +17449,213 @@ function DocNotifyPanel({ notify, onSave }) {
   );
 }
 
+// 117. BACK FROM GOOGLE OR MICROSOFT for the mailbox (?mailbox=connected) or
+// Outlook Calendar (?outlook=connected), or the reason it was not. Read once,
+// when the page loads, before anything takes the query off the address.
+const MAIL_LANDED = (() => {
+  try {
+    const q = new URLSearchParams(window.location.search);
+    const m = q.get("mailbox"), o = q.get("outlook");
+    if (!m && !o) return null;
+    return { kind: m ? "mailbox" : "outlook", why: m || o, reason: q.get(m ? "mailbox_why" : "outlook_why") || "" };
+  } catch { return null; }
+})();
+const MAIL_LANDED_TEXT = {
+  connected: "Connected.",
+  denied: "Nothing was connected: the permission was turned down.",
+  expired: "That took too long, or the link was used already. Press connect again.",
+  missing_scope: "Nothing was connected: the permission to send email (and, for Outlook, to keep a calendar) wasn't ticked. Press connect again and allow both.",
+  no_refresh: "The provider didn't give SubSub a lasting connection. Press connect again.",
+  failed: "The provider refused the connection.",
+};
+const MAILBOX_ERR = {
+  reconnect: "Your mailbox needs connecting again, so the last email went from SubSub instead.",
+  provider_refused: "Your mailbox refused the last email, so SubSub sent it instead.",
+  provider_unreachable: "Your mailbox couldn't be reached for the last email, so SubSub sent it instead.",
+};
+const SMTP_REASON = {
+  login_refused: "The server refused that username and password. Many providers want an app password here, not your usual one.",
+  no_starttls: "That server won't encrypt the connection on port 587, so SubSub won't send your password over it. Try port 465.",
+  timeout: "The server didn't answer in time. Check the server name and port.",
+  unreachable: "SubSub couldn't reach that server. Check the server name and port.",
+  refused: "The server turned the connection down. Check the details with your email provider.",
+};
+const PROVIDER_LABEL = { gmail: "Gmail", outlook: "Outlook", smtp: "your email server" };
+// The settings most people need, by the address they type.
+const SMTP_PRESETS = [
+  [/@(gmail|googlemail)\.com$/i, "smtp.gmail.com", 465],
+  [/@(outlook|hotmail|live|msn)\.com$/i, "smtp-mail.outlook.com", 587],
+  [/@(yahoo|ymail)\.com$/i, "smtp.mail.yahoo.com", 465],
+  [/@(icloud|me|mac)\.com$/i, "smtp.mail.me.com", 587],
+  [/@aol\.com$/i, "smtp.aol.com", 465],
+];
+
+// SEND FROM YOUR OWN EMAIL. One panel, on Settings and on Integrations, and in
+// a window from the CRM Inbox, so the three cannot ask differently.
+function EmailConnectPanel({ accountName = "", compact = false }) {
+  const [d, setD] = useState(null);
+  const [busy, setBusy] = useState("");
+  const [note, setNote] = useState(MAIL_LANDED?.kind === "mailbox"
+    ? { ok: MAIL_LANDED.why === "connected", text: tt(MAIL_LANDED_TEXT[MAIL_LANDED.why] || "That didn't connect.") + (MAIL_LANDED.reason ? ` (${MAIL_LANDED.reason})` : "") } : null);
+  const [smtp, setSmtp] = useState(null); // null | form
+  const load = async () => {
+    try { setD(await api.mailbox()); }
+    catch (e) { setD(e?.body?.migration ? { migration: e.body.migration } : { failed: true }); }
+  };
+  useEffect(() => { load(); }, []);
+  const back = () => window.location.href.split("?")[0];
+  const go = async (which) => {
+    setBusy(which); setNote(null);
+    try {
+      const r = which === "gmail" ? await api.mailboxGoogleStart({ returnTo: back() })
+        : await api.microsoftStart({ forMail: true, returnTo: back(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+      window.location.assign(r.url);
+    } catch (e) { setNote({ ok: false, text: e?.body?.error === "not_configured" ? tt("That isn't set up on SubSub yet.") : tt("That didn't start. Try again.") }); setBusy(""); }
+  };
+  const saveSmtp = async () => {
+    setBusy("smtp"); setNote(null);
+    try {
+      await api.mailboxSmtp({ email: smtp.email, host: smtp.host, port: Number(smtp.port), user: smtp.user || smtp.email, password: smtp.password });
+      setSmtp(null); await load(); setNote({ ok: true, text: tt("Connected. SubSub logged in to your server to check.") });
+    } catch (e) {
+      const b = e?.body || {};
+      setNote({ ok: false, text: b.error === "smtp_refused" ? tt(SMTP_REASON[b.reason] || "The server refused it.")
+        : b.error === "bad_port" ? tt("Use port 465, 587 or 2525.") : b.error === "bad_host" ? tt("That server name doesn't look right.")
+        : b.error === "bad_email" ? tt("That email address doesn't look right.") : tt("That didn't save. Try again.") });
+    } finally { setBusy(""); }
+  };
+  const test = async () => {
+    setBusy("test"); setNote(null);
+    try { await api.mailboxTest(); setNote({ ok: true, text: tt("Sent. Check your inbox for the test email.") }); }
+    catch { setNote({ ok: false, text: tt("Your mailbox didn't send the test. Connect it again.") }); }
+    finally { setBusy(""); load(); }
+  };
+  const off = async () => {
+    setBusy("off");
+    try { await api.mailboxOff(); await load(); setNote(null); } catch { setNote({ ok: false, text: tt("That didn't work. Try again.") }); }
+    finally { setBusy(""); }
+  };
+  const c = d?.connection;
+  const av = d?.available || {};
+  return (
+    <div className={`portal-panel settings-panel mailbox-panel ${compact ? "compact" : ""}`} data-mailbox-panel>
+      <h4><Mail size={16} /> {tt("Your email")}</h4>
+      <p className="panel-note">{tt("Emails to leads go from SubSub in {name}'s name until you connect your own. Connected, they go from your mailbox, sit in your Sent folder, and replies still come back to the CRM Inbox.", { name: accountName || tt("your company") })}</p>
+      {d?.migration && <p className="appt-warn" role="note">{tt("This isn't set up on this database yet. Run migration {m}.", { m: d.migration })}</p>}
+      {d?.failed && <p className="form-err" role="alert">{tt("Couldn't load your email connection.")} <button className="link-btn" onClick={load}>{tt("Try again")}</button></p>}
+      {c && (
+        <div className="mailbox-on" data-mailbox-on={c.provider}>
+          <span className="mailbox-badge"><Check size={14} /> {tt("Sending from {email}", { email: c.email })}</span>
+          <span className="note">{tt("Through {p}.", { p: tt(PROVIDER_LABEL[c.provider] || c.provider) })}</span>
+          {c.lastError && <p className="appt-warn" role="note" data-mailbox-err>{tt(MAILBOX_ERR[c.lastError] || "The last email didn't go through your mailbox.")}</p>}
+          <div className="ical-acts">
+            <button type="button" className="btn-ghost" data-mailbox-test disabled={!!busy} onClick={test}>{busy === "test" ? tt("Sending…") : tt("Send me a test")}</button>
+            <button type="button" className="link-btn" data-mailbox-off disabled={!!busy} onClick={off}>{tt("Disconnect")}</button>
+          </div>
+        </div>
+      )}
+      {d && !d.migration && !d.failed && !c && !smtp && (
+        <div className="mailbox-opts" data-mailbox-opts>
+          <button type="button" className="btn-ghost mailbox-opt" data-mailbox-connect="gmail" disabled={!!busy || !av.gmail} onClick={() => go("gmail")}>
+            <Mail size={16} /> {busy === "gmail" ? tt("Opening Google…") : tt("Connect Gmail")}</button>
+          <button type="button" className="btn-ghost mailbox-opt" data-mailbox-connect="outlook" disabled={!!busy || !av.outlook} onClick={() => go("outlook")}>
+            <Mail size={16} /> {busy === "outlook" ? tt("Opening Microsoft…") : tt("Connect Outlook")}</button>
+          <button type="button" className="btn-ghost mailbox-opt" data-mailbox-connect="smtp" disabled={!!busy || !av.smtp}
+            onClick={() => setSmtp({ email: "", host: "", port: "465", user: "", password: "" })}>
+            <Server size={16} /> {tt("Another email (SMTP)")}</button>
+          {(!av.gmail || !av.outlook) && <p className="fld-note">{!av.gmail && !av.outlook ? tt("Gmail and Outlook aren't set up on SubSub yet.") : !av.gmail ? tt("Gmail isn't set up on SubSub yet.") : tt("Outlook isn't set up on SubSub yet.")}</p>}
+        </div>
+      )}
+      {smtp && (
+        <div className="lc-form mailbox-smtp" data-mailbox-smtp>
+          <label className="fld">{tt("Your email address")}<input type="email" value={smtp.email} data-smtp-email autoComplete="email"
+            onChange={(e) => {
+              const email = e.target.value;
+              const hit = SMTP_PRESETS.find(([re]) => re.test(email.trim()));
+              setSmtp((x) => ({ ...x, email, ...(hit && !x.hostTouched ? { host: hit[1], port: String(hit[2]) } : {}) }));
+            }} /></label>
+          <div className="mailbox-row">
+            <label className="fld">{tt("Outgoing server")}<input value={smtp.host} data-smtp-host placeholder="smtp.yourdomain.com"
+              onChange={(e) => setSmtp({ ...smtp, host: e.target.value, hostTouched: true })} /></label>
+            <label className="fld mailbox-port">{tt("Port")}<select value={smtp.port} data-smtp-port onChange={(e) => setSmtp({ ...smtp, port: e.target.value, hostTouched: true })}>
+              <option value="465">465 (SSL)</option><option value="587">587 (STARTTLS)</option><option value="2525">2525</option></select></label>
+          </div>
+          <label className="fld">{tt("Username")} <span className="fld-note">{tt("usually your email address")}</span>
+            <input value={smtp.user} data-smtp-user placeholder={smtp.email} autoComplete="username" onChange={(e) => setSmtp({ ...smtp, user: e.target.value })} /></label>
+          <label className="fld">{tt("Password")} <span className="fld-note">{tt("an app password, if your provider gives you one")}</span>
+            <input type="password" value={smtp.password} data-smtp-password autoComplete="current-password" onChange={(e) => setSmtp({ ...smtp, password: e.target.value })} /></label>
+          <p className="fld-note">{tt("SubSub logs in once to check before saving, and keeps the password sealed.")}</p>
+          <div className="form-actions">
+            <button className="btn-ghost" onClick={() => setSmtp(null)}>{tt("Cancel")}</button>
+            <button className="btn-solid" data-smtp-save disabled={busy === "smtp" || !smtp.email.trim() || !smtp.host.trim() || !smtp.password}
+              onClick={saveSmtp}>{busy === "smtp" ? tt("Checking…") : tt("Check and save")}</button>
+          </div>
+        </div>
+      )}
+      {note && <p className={note.ok ? "zipfill-ok" : "form-err"} role={note.ok ? "status" : "alert"} data-mailbox-note>{note.text}</p>}
+    </div>
+  );
+}
+
+// OUTLOOK CALENDAR: the Microsoft connection keeps a SubSub Jobs (and, for a
+// sales manager, a SubSub Sales) calendar in step, as the Google one does.
+function OutlookCalendarPanel() {
+  const [d, setD] = useState(null);
+  const [busy, setBusy] = useState("");
+  const [note, setNote] = useState(MAIL_LANDED?.kind === "outlook"
+    ? { ok: MAIL_LANDED.why === "connected", text: tt(MAIL_LANDED_TEXT[MAIL_LANDED.why] || "That didn't connect.") } : null);
+  const load = async () => {
+    try { setD(await api.microsoftStatus()); }
+    catch (e) { setD(e?.body?.migration ? { migration: e.body.migration } : e?.status === 403 ? null : { failed: true }); }
+  };
+  useEffect(() => { load(); }, []);
+  const start = async () => {
+    setBusy("start"); setNote(null);
+    try {
+      const r = await api.microsoftStart({ returnTo: window.location.href.split("?")[0], timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+      window.location.assign(r.url);
+    } catch { setNote({ ok: false, text: tt("That didn't start. Try again.") }); setBusy(""); }
+  };
+  const flip = async (k, v) => {
+    setBusy(k); setNote(null);
+    try { await api.microsoftPatch({ [k]: v }); await load(); } catch { setNote({ ok: false, text: tt("That didn't save. Try again.") }); }
+    finally { setBusy(""); }
+  };
+  const off = async () => {
+    setBusy("off");
+    try { await api.microsoftOff(); await load(); } catch { setNote({ ok: false, text: tt("That didn't work. Try again.") }); }
+    finally { setBusy(""); }
+  };
+  if (d === null && !note) return null;
+  return (
+    <div className="portal-panel settings-panel outlook-panel" data-outlook-panel>
+      <h4><CalendarCheck size={16} /> {tt("Outlook Calendar")}</h4>
+      <p className="panel-note">{tt("Put your SubSub jobs on a calendar of their own in Outlook, kept up to date by SubSub. Phone numbers and email addresses are left off.")}</p>
+      {d?.migration && <p className="appt-warn" role="note">{tt("This isn't set up on this database yet. Run migration {m}.", { m: d.migration })}</p>}
+      {d?.failed && <p className="form-err" role="alert">{tt("Couldn't load your Outlook connection.")} <button className="link-btn" onClick={load}>{tt("Try again")}</button></p>}
+      {d && !d.migration && !d.failed && !d.connected && (
+        d.configured
+          ? <button type="button" className="btn-solid" data-outlook-connect disabled={!!busy} onClick={start}>{busy === "start" ? tt("Opening Microsoft…") : tt("Connect Outlook")}</button>
+          : <p className="note" data-outlook-unset>{tt("Outlook isn't set up on SubSub yet.")}</p>
+      )}
+      {d?.connected && (
+        <div className="outlook-on" data-outlook-on>
+          <span className="mailbox-badge"><Check size={14} /> {tt("Connected as {email}", { email: d.email || "Outlook" })}</span>
+          <label className="appt-check"><input type="checkbox" checked={d.jobsOn} disabled={!!busy} data-outlook-jobs onChange={(e) => flip("jobsOn", e.target.checked)} />
+            {tt("Put my SubSub jobs on a SubSub Jobs calendar")}{d.events?.jobs ? ` (${d.events.jobs})` : ""}</label>
+          {d.salesAvailable && (
+            <label className="appt-check"><input type="checkbox" checked={d.salesOn} disabled={!!busy} data-outlook-sales onChange={(e) => flip("salesOn", e.target.checked)} />
+              {tt("Put my CRM sales appointments on a SubSub Sales calendar")}{d.events?.sales ? ` (${d.events.sales})` : ""}</label>
+          )}
+          {d.lastError && <p className="appt-warn" role="note">{d.lastError === "reconnect" ? tt("Outlook needs connecting again.") : tt("The last sync didn't finish. It tries again by itself.")}</p>}
+          <button type="button" className="link-btn" data-outlook-off disabled={!!busy} onClick={off}>{tt("Disconnect")}</button>
+        </div>
+      )}
+      {note && <p className={note.ok ? "zipfill-ok" : "form-err"} role={note.ok ? "status" : "alert"}>{note.text}</p>}
+    </div>
+  );
+}
+
 // 116. APPLE CALENDAR: a private address to subscribe to, one for jobs and one
 // for sales appointments, carrying what the Google sync carries. On an iPhone
 // or iPad "Add to Apple Calendar" opens the webcal:// address straight into
@@ -25844,6 +26051,8 @@ function AccountView({ me, users, subs, jobs, brand, plan, role, canManage, mySu
         <>
           <GoogleCalendarPanel landed={gcalLanded} crewSide={role !== "tenant"} />
           {role !== "callcenter" && <AppleCalendarPanel sales={["admin", "pm", "sales"].includes(role) && takesAppointments(accountKind)} />}
+          {role !== "callcenter" && role !== "tenant" && <OutlookCalendarPanel />}
+          {(["admin", "pm", "sales", "callcenter"].includes(role) && takesAppointments(accountKind)) && <EmailConnectPanel accountName={brand?.name} />}
           {themeCtl && (
             <div className="portal-panel settings-panel">
               <h4>{tt("Theme")}</h4>
@@ -26429,6 +26638,7 @@ function AccountView({ me, users, subs, jobs, brand, plan, role, canManage, mySu
       {pane === "integrations" && canManage && ACCOUNT_KINDS[accountKind]?.hires !== false && (
         <>
           <IntegrationSwitches />
+          {takesAppointments(accountKind) && <EmailConnectPanel accountName={brand?.name} />}
           {/* The key an account's CRM authenticates with.
               On Integrations, under the switches, because every one of these
               runs on the account's own credentials: the switch says whether
@@ -32038,7 +32248,7 @@ function LeadContact({ lead, accountName = "", onContacted, onConsent, role = "a
       const r = await api.sendLeadMessage(lead.id, body);
       setD((x) => ({ ...(x || {}), messages: [r.message, ...((x?.messages) || [])] }));
       setMode("");
-      setFlash(body.channel === "email" ? (r.sent?.ok ? `Emailed ${name}.` : `Saved, but the email didn't send: ${r.sent?.error || "try again"}.`)
+      setFlash(body.channel === "email" ? (r.sent?.ok ? (r.sent.via && r.sent.via !== "subsub" ? `Emailed ${name} from ${r.sent.from || "your own email"}.` : `Emailed ${name}.${r.sent.mailboxError ? " Your own email refused it, so SubSub sent it instead." : ""}`) : `Saved, but the email didn't send: ${r.sent?.error || "try again"}.`)
         : body.channel === "text" && body.direction === "inbound" ? "Their text is on the record."
         : body.channel === "text" ? "Opened in your messages app. Press send there."
         : body.channel === "mail" ? "Letter ready to print. Mark it mailed once it goes in the mail."
@@ -59105,6 +59315,14 @@ button.job-insp:hover{border-color:#2f5577}
 .ical-url code{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);font-size:12.5px}
 .ical-acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .ical-panel h4{display:flex;align-items:center;gap:6px}
+.mailbox-panel h4,.outlook-panel h4{display:flex;align-items:center;gap:6px}
+.mailbox-badge{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:999px;background:var(--brand-soft,#e8f1ec);color:var(--brand);font-weight:700;font-size:13px}
+.mailbox-on,.outlook-on{display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+.mailbox-opts{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.mailbox-opt{display:inline-flex;align-items:center;gap:6px;min-height:44px}
+.mailbox-row{display:grid;grid-template-columns:minmax(0,1fr) 110px;gap:10px}
+.mailbox-smtp{display:flex;flex-direction:column;gap:10px;margin-top:10px}
+@media (max-width:560px){.mailbox-row{grid-template-columns:1fr}}
 .hello-date{margin:0 0 4px;font:700 12.5px Inter,sans-serif;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-soft)}
 .crm-kpis-3{grid-template-columns:repeat(3,minmax(0,1fr))}
 .crm-kpis .kpi-lead{background:var(--brand-soft,#e8f1ec)}

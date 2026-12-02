@@ -361,6 +361,7 @@
     "test:viewasui": "node --no-warnings scripts/view-as-ui-test.mjs",
     "test:crmplus": "node --no-warnings scripts/crm-plus-test.mjs",
     "test:crmperiods": "node --no-warnings scripts/crm-periods-test.mjs",
+    "test:mailbox": "node --no-warnings scripts/mailbox-test.mjs",
     "test:ical": "node --no-warnings scripts/ical-test.mjs",
     "test:crmplusui": "node --no-warnings scripts/crm-plus-ui-test.mjs",
     "test:estimates": "node --no-warnings scripts/estimates-test.mjs",
