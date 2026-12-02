@@ -17997,6 +17997,33 @@ refactor.
     paid or Mark paid). No rate set is a dashed note saying everything below
     works out to $0.
 
+- **"KEEP MARKETS FROM OVERLAPPING" IS AN ACCOUNT SETTING, ON BY DEFAULT, AND
+  THE SERVER HOLDS IT.** Asked for as *"if adding multiple markets, make sure
+  that each market removes duplicates from existing market (add this as a
+  setting)"*. Migration 115 (`market_prefs`), `stripOverlaps` and
+  `dedupeMarkets` in `shared/markets.js`.
+  - **On, a ZIP or a town belongs to one market.** Saving a market (new or
+    edited places) drops what another market already holds, and the reply
+    names what (`removed`). A market entirely inside others is refused
+    (`all_in_other_markets`), not saved covering nowhere. A rename alone
+    strips nothing.
+  - **Turning it on clears what is already doubled up**, the market first by
+    name keeping it, which is the market that wins a lead there anyway, so no
+    lead moves. A market made from a work area is never changed (its places
+    are Where you work's), and one the clearing would empty is left whole and
+    named.
+  - **No row is on, and a database without 115 reads as on** and names the
+    file, so the protection is not lost for want of a paste; only turning it
+    off is.
+  - **On screen** it is a switch at the top of Where you sell; the per-market
+    checkbox it replaces is now one line saying which way it is set. Work
+    areas keep their own checkbox.
+  - **Add the towns for these ZIPs** under every ZIP box (market and area)
+    fills the towns of every listed ZIP at once, for a market whose ZIPs went
+    in before towns came with them.
+  `test:markets` (49) and `test:zipnearui` (40). **Paste 115** before the
+  switch can be turned off.
+
 ## Working here
 
 - The app is `app/` (Vite + React, one large `App.tsx`), the API is

@@ -122,6 +122,46 @@ const json = async (r) => [r.status, await r.json().catch(() => ({}))];
   [s, b] = await json(await call(env, "/api/crm-weather?zip=12", { who: "u_cc" }));
   ck("no ZIP or town is an empty answer, not an error", s === 200 && Object.keys(b).length === 0);
 }
+// --- 115. keep markets from overlapping ------------------------------------------
+{
+  const { db, env } = seed();
+  const post = (body) => json(call(env, "/api/markets", { method: "POST", body: { services: ["roofing"], ...body } }).then((r) => r));
+  let [s, b] = await json(await call(env, "/api/markets"));
+  ck("the setting is on with nothing saved", s === 200 && b.prefs?.noOverlap === true, JSON.stringify(b.prefs));
+  [s, b] = await json(await call(env, "/api/markets", { method: "POST", body: { name: "Tacoma", zips: "98402 98403", cities: "Tacoma, WA", services: ["roofing"] } }));
+  const tac = b.market?.id;
+  [s, b] = await json(await call(env, "/api/markets", { method: "POST", body: { name: "South", zips: "98403 98404", cities: "Tacoma, WA\nFife, WA", services: ["roofing"] } }));
+  ck("a new market leaves out what another already has, and says what", s === 201 && b.market.zips.join() === "98404"
+    && b.market.cities.length === 1 && b.removed.zips.join() === "98403" && b.removed.towns.join() === "Tacoma, WA", `${s} ${JSON.stringify(b)}`);
+  const south = b.market?.id;
+  [s, b] = await json(await call(env, "/api/markets", { method: "POST", body: { name: "Dup", zips: "98402", services: ["roofing"] } }));
+  ck("a market entirely inside others is refused by name", s === 409 && b.error === "all_in_other_markets", `${s} ${b.error}`);
+  [s, b] = await json(await call(env, `/api/markets/${south}`, { method: "PATCH", body: { zips: ["98402", "98404", "98405"] } }));
+  ck("an edit is held to it too", s === 200 && b.market.zips.join() === "98404,98405" && b.removed.zips.join() === "98402", `${s} ${JSON.stringify(b)}`);
+  [s, b] = await json(await call(env, `/api/markets/${south}`, { method: "PATCH", body: { name: "South Sound" } }));
+  ck("a rename alone strips nothing", s === 200 && b.removed.zips.length === 0);
+  [s, b] = await json(await call(env, "/api/markets/prefs", { method: "PUT", who: "u_cc", body: { noOverlap: false } }));
+  ck("the contact center may not change the setting", s === 403, `${s}`);
+  [s, b] = await json(await call(env, "/api/markets/prefs", { method: "PUT", body: { noOverlap: false } }));
+  ck("the office turns it off", s === 200 && b.prefs.noOverlap === false, JSON.stringify(b.prefs));
+  [s, b] = await json(await call(env, `/api/markets/${south}`, { method: "PATCH", body: { zips: ["98402", "98404"], cities: "Tacoma, WA\nFife, WA" } }));
+  ck("off, markets may overlap", s === 200 && b.market.zips.includes("98402"), JSON.stringify(b.market?.zips));
+  [s, b] = await json(await call(env, "/api/markets", { method: "POST", body: { name: "Alpha", zips: "98402 98500", services: ["roofing"] } }));
+  const alpha = b.market?.id;
+  [s, b] = await json(await call(env, "/api/markets/prefs", { method: "PUT", body: { noOverlap: true } }));
+  const byId = Object.fromEntries((b.markets || []).map((m) => [m.id, m]));
+  ck("turning it on clears what is doubled up, first by name keeping it",
+    s === 200 && byId[alpha].zips.join() === "98402,98500" && byId[south].zips.join() === "98404"
+    && byId[south].cities.map((c) => c.city).sort().join() === "Fife,Tacoma" && byId[tac].zips.join() === "98403" && byId[tac].cities.length === 0, JSON.stringify(b.markets?.map((m) => [m.name, m.zips])));
+  ck("and the reply names the markets it changed", (b.cleaned?.changed || []).map((x) => x.name).sort().join() === "South Sound,Tacoma", JSON.stringify(b.cleaned));
+  ck("CHECK.sql reads 115 as run", String(runCheck(db).m115_market_prefs) === "3", String(runCheck(db).m115_market_prefs));
+  db.exec("DROP TABLE market_prefs");
+  [s, b] = await json(await call(env, "/api/markets"));
+  ck("without 115 the setting reads on and names the file", s === 200 && b.prefs.noOverlap === true && b.prefs.migration === "115_market_prefs", JSON.stringify(b.prefs));
+  [s, b] = await json(await call(env, "/api/markets/prefs", { method: "PUT", body: { noOverlap: false } }));
+  ck("and turning it off names the file", s === 503 && b.migration === "115_market_prefs", `${s} ${JSON.stringify(b)}`);
+  void post;
+}
 {
   const { env } = seed({ drop: true });
   const [s, b] = await json(await call(env, "/api/markets"));

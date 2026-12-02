@@ -34,7 +34,8 @@ const TOWN = { "98499": { city: "Lakewood", state: "WA" }, "98402": { city: "Tac
   "98405": { city: "Fife", state: "WA" }, "98406": { city: "Ruston", state: "WA" } };
 // Another market already has 98405 and Fife: by default a new one leaves them out.
 const SOUTH = { id: "mk_s", name: "South Sound", zips: ["98405"], cities: [{ city: "Fife", state: "WA" }], services: ["roofing"], active: true };
-let posted = null, workSaved = null;
+let posted = null, workSaved = null, NO_OVERLAP = true;
+const prefPuts = [];
 const web = serveApp({ dir: OUT, port: WEB });
 const api = serveApi({ port: API, routes: (path, method, body, _h, url) => {
   if (path.startsWith("/api/markets/zips-near")) {
@@ -55,8 +56,13 @@ const api = serveApi({ port: API, routes: (path, method, body, _h, url) => {
     return [200, { markets: [SOUTH, { id: "mir_acc_gc_tac001", name: "Tacoma area", zips: ["98402"], cities: [{ city: "Tacoma", state: "WA" }], services: ["roofing"], active: true }],
       mirror: { on: true, marketId: null } }];
   }
+  if (path === "/api/markets/prefs" && method === "PUT") {
+    const b = typeof body === "string" ? JSON.parse(body) : body;
+    prefPuts.push(b); NO_OVERLAP = b.noOverlap;
+    return [200, { markets: [SOUTH], mirror: { on: false, marketId: null }, prefs: { noOverlap: NO_OVERLAP }, cleaned: { changed: [], keptWhole: [] } }];
+  }
   if (path === "/api/markets" && method === "POST") { posted = typeof body === "string" ? JSON.parse(body) : body; return [201, { market: { id: "mk_n", ...posted } }]; }
-  if (path === "/api/markets") return [200, { markets: [SOUTH], mirror: { on: false, marketId: null } }];
+  if (path === "/api/markets") return [200, { markets: [SOUTH], mirror: { on: false, marketId: null }, prefs: { noOverlap: NO_OVERLAP } }];
   if (path.startsWith("/api/account-by-subdomain/")) return [200, acct()];
   if (path === "/api/account") return [200, acct()];
   if (path === "/api/my-company" && method === "PATCH") {
@@ -87,7 +93,7 @@ const setVal = (page, sel, v) => page.evaluate((s, val) => {
 try {
   for (const [w, h] of [[1024, 1366], [390, 844]]) {
     console.log(`\n-- ${w}px --`);
-    asks.length = 0;
+    asks.length = 0; NO_OVERLAP = true;
     const { page, crashes } = await visitApp(browser, { host: "outerhome", webPort: WEB,
       seat: { userId: "u_r", accountId: "acc_gc" }, viewport: { width: w, height: h } });
     await wait(2000);
@@ -109,12 +115,17 @@ try {
     });
     t.ck("the place box is a full-size field, and nothing runs off", box.h >= 44 && box.w >= 150 && box.goRight <= box.cardRight + 1 && !box.page, JSON.stringify(box));
 
-    t.ck("leaving out what another market has is offered, ticked", await page.evaluate(() => document.querySelector("[data-market-skip] input")?.checked === true));
+    t.ck("keeping markets from overlapping is an account setting, on", await page.evaluate(() => document.querySelector("[data-market-nooverlap-box]")?.checked === true));
+    t.ck("and the form says what it does", /already in another market are left out/.test(await page.evaluate(() => document.querySelector("[data-market-skip]")?.innerText || "")));
     await setVal(page, "[data-market-zips]", "98499, 98402");
     await page.focus("[data-market-zips]"); await page.evaluate(() => document.activeElement.blur()); await wait(500);
     const typed = await page.evaluate(() => ({ towns: document.querySelector("[data-market-cities]").value,
       note: document.querySelector("[data-typed-towns]")?.innerText || "" }));
     t.ck("typed ZIPs bring their towns when the box is left", typed.towns === "Lakewood, WA\nTacoma, WA" && /Lakewood, WA and Tacoma, WA/.test(typed.note), JSON.stringify(typed));
+    await setVal(page, "[data-market-cities]", ""); await wait(100);
+    await page.evaluate(() => document.querySelector("[data-market-form] [data-fill-towns]")?.click()); await wait(500);
+    const refill = await page.evaluate(() => document.querySelector("[data-market-cities]").value);
+    t.ck("Add the towns for these ZIPs fills every listed ZIP's town at once", refill === "Lakewood, WA\nTacoma, WA", JSON.stringify(refill));
     await setVal(page, "[data-zipfill-center]", "Tacoma, WA");
     await setVal(page, "[data-zipfill-miles]", "10");
     await page.evaluate(() => document.querySelector("[data-zipfill-go]")?.click()); await wait(700);
@@ -126,11 +137,12 @@ try {
     t.ck("what happened is said, the left-out ZIP and town named", /Added 2 ZIPs within 10 miles of Tacoma, WA/.test(after.note) && /1 was already listed/.test(after.note)
       && /Left out 1 ZIP already in South Sound/.test(after.note) && /Added 1 town: Ruston, WA/.test(after.note), after.note);
     t.ck("the towns of the added ZIPs go in the towns, and the market is named", after.towns === "Lakewood, WA\nTacoma, WA\nRuston, WA" && after.name === "Tacoma", JSON.stringify(after));
-    await page.evaluate(() => document.querySelector("[data-market-skip] input")?.click()); await wait(150);
+    await page.evaluate(() => document.querySelector("[data-market-nooverlap-box]")?.click()); await wait(400);
+    t.ck("turning the setting off is saved for the account", prefPuts.at(-1)?.noOverlap === false, JSON.stringify(prefPuts));
     await page.evaluate(() => document.querySelector("[data-zipfill-go]")?.click()); await wait(700);
     const both = await page.evaluate(() => ({ zips: document.querySelector("[data-market-zips]").value, towns: document.querySelector("[data-market-cities]").value,
       warn: document.querySelector("[data-market-overlap]")?.innerText || "" }));
-    t.ck("unticked, the overlap is taken, its town too, and said", both.zips === "98499, 98402, 98403, 98406, 98405" && /Fife, WA$/.test(both.towns)
+    t.ck("off, the overlap is taken, its town too, and said", both.zips === "98499, 98402, 98403, 98406, 98405" && /Fife, WA$/.test(both.towns)
       && /98405 is also in South Sound/.test(both.warn), JSON.stringify(both));
 
     await setVal(page, "[data-zipfill-center]", "Nowhere, WA");
