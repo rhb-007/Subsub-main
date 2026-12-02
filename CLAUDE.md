@@ -18103,6 +18103,24 @@ refactor.
     `https://api.subsub.work/api/mailbox/google/callback` and the
     `gmail.send` scope. `test:mailbox` (48). **Paste 117.**
 
+- **A SUBCONTRACTOR'S "GET SET UP" CARD ALSO ASKS FOR CREWS, A FINISHED
+  PASSPORT AND A PUBLISHED ONE.** Asked for as a prompt to set the account up
+  properly, like the hiring account's card, plus the compliance pack check-off.
+  The pack rows (insurance, bond, license, W-9, send it) were already steps,
+  and the compliance pack card already sits beside the checklist. What was
+  missing was everything that makes the Passport worth scanning, so a sub could
+  finish the list and still hand out a code that opens nothing. Three steps:
+  - **Add your crews**, done once `myCompany.crews` has one, opening the roster
+    page's My crews half;
+  - **Finish your Passport**, which names what is blank (`passportGaps`, only
+    the year, the line about them, photos, area and town; the documents and
+    license have their own rows) and opens the Passport half;
+  - **Publish your Passport**, done once it is published.
+  The Passport steps read `/api/my-passport` once; a failed read leaves them
+  out rather than drawing them unfinished. Admin only, the gate of the Passport
+  tab. A property manager's card is unchanged. `test:subsetup` (16); dropping
+  the Passport steps fails six.
+
 ## Working here
 
 - The app is `app/` (Vite + React, one large `App.tsx`), the API is

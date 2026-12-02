@@ -7497,6 +7497,10 @@ export default function SubSub() {
             try { setMyCompany(await api.myCompany()); }
             catch (e) { console.warn("[my-company] reload failed:", e?.body?.error || e?.message || e); }
           }}
+          onGoCrews={kindOf(account) === "subcontractor" && ownSub && can("contractors")
+            ? () => { setTab("network"); setNetView("crews"); } : null}
+          onGoPassport={kindOf(account) === "subcontractor" && role === "admin"
+            ? () => { setTab("account"); setOpenPane({ pane: "passport", n: Date.now() }); } : null}
           onOpenInvite={(i) => setInvitedOpen(i)}
           onOpenConnect={() => setTab("network")}
           accountId={account.id} trades={account.trades} subLimit={PLANS[plan].limit}
@@ -27144,6 +27148,7 @@ function UniformAdmin({ orders, subs, onDecide, words = { one: "contractor", One
 // is a job with nobody to give it to.
 function GettingStarted({ accountId, trades, subs, jobs, subLimit, onGoAccount, onInvite, onAddSub, onNewJob, onGoContractors, properties, onAddProperty,
   hireable = false, myCompany = null, onGoCompany, kind = null, onGoDocs = null,
+  onGoCrews = null, onGoPassport = null,
   words = { one: "contractor", One: "Contractor", many: "contractors", Many: "Contractors" } }) {
   const key = `subsub.gs.${accountId}`;
   const [hidden, setHidden] = useState(() => {
@@ -27166,6 +27171,17 @@ function GettingStarted({ accountId, trades, subs, jobs, subLimit, onGoAccount, 
   // it. It is not a SET-UP step, because nothing about their account is
   // unfinished until they do it.
   const sub = kind === "subcontractor";
+  // The Passport is the public half of the account: crews, the year they
+  // started, a line about them, photos, and whether it is published at all.
+  // Read once for a subcontractor's checklist; a failed read leaves the two
+  // Passport steps out rather than drawing them as unfinished over nothing.
+  const [pass, setPass] = useState(null);
+  useEffect(() => {
+    if (!sub || !onGoPassport) return undefined;
+    let live = true;
+    api.myPassport().then((d) => { if (live) setPass(d); }).catch(() => { if (live) setPass(false); });
+    return () => { live = false; };
+  }, [sub, accountId, onGoPassport]);
   const myDocs = (myCompany && myCompany.docs) || {};
   // One row per thing, because "add your compliance pack -- 2 of 4" does not
   // say which two, and the two it does not name are the whole task. A list
@@ -27187,6 +27203,12 @@ function GettingStarted({ accountId, trades, subs, jobs, subLimit, onGoAccount, 
   // question this product already removed from signup -- a step nobody outside
   // WA can ever tick, sitting on their home screen for ever.
   const wantsUbi = st === "WA";
+  // Only the gaps the Passport tab itself fills: the documents, the license
+  // and the trades are their own rows above, so naming them again here
+  // would be one task counted twice.
+  const passGaps = pass ? passportGaps({ ...(pass.preview || {}), photos: pass.photos })
+    .filter((g) => ["year", "about", "photos", "area", "city"].includes(g.key)) : [];
+  const crews = Array.isArray(myCompany?.crews) ? myCompany.crews : [];
   const subSteps = [
     {
       id: "trades", done: Array.isArray(trades) && trades.length > 0,
@@ -27217,6 +27239,28 @@ function GettingStarted({ accountId, trades, subs, jobs, subLimit, onGoAccount, 
     doc("w9", "Add your W-9",
       "It carries your tax number, so it is never in a link — the page says it is on "
       + "file and reading it needs an account."),
+    ...(onGoCrews ? [{
+      id: "crews", done: crews.length > 0,
+      title: "Add your crews",
+      note: "Who is on each crew, and the days they are off. It is what decides which days "
+        + "a job can be booked onto you.",
+      actions: [{ label: "Add a crew", onClick: onGoCrews, solid: true }],
+    }] : []),
+    ...(pass && onGoPassport ? [{
+      id: "passport", done: passGaps.length === 0,
+      title: "Finish your Passport",
+      note: passGaps.length
+        ? `Still blank: ${passGaps.map((g) => g.label.toLowerCase()).join(", ")}. It is the page a `
+          + "general contractor sees when they scan your code."
+        : "Everything on your Passport is filled in.",
+      actions: [{ label: "Open Passport", onClick: onGoPassport, solid: true }],
+    }, {
+      id: "publish", done: !!pass.passport?.published,
+      title: "Publish your Passport",
+      note: "Until it is published, your QR code opens nothing. Published, anybody you hand "
+        + "it to can see your trades, your area and what is on file, and ask to add you.",
+      actions: [{ label: "Publish it", onClick: onGoPassport, solid: true }],
+    }] : []),
     {
       id: "send", done: (myCompany?.sharesSent || 0) > 0,
       title: "Send your pack to a contractor who asked",
@@ -29265,7 +29309,7 @@ function ScheduleHero({ jobs, isOwner, onOpenJob, onGoCalendar, onGoJobs, latest
   );
 }
 
-function AdminDashboard({ onSeenApplicant = null, applications = [], onDecideApplication = null, subs, jobs, role, me, now, trades, accountId, subLimit, onGoAccount, onInvite, onAddSub, onGoJobs, onGoCalendar, onOpenJob, onGoContractors, onNewJob, onAssign, onRequestDocs, onOpenSub, onReviewDoc, onVerifyLicense, properties, onGoProperties, onAddProperty, onApproveJob, onDeclineJob, onVisitOutcome = null, users = [], runsAccount = true, visits = [], unitWord = "Unit",
+function AdminDashboard({ onGoCrews = null, onGoPassport = null, onSeenApplicant = null, applications = [], onDecideApplication = null, subs, jobs, role, me, now, trades, accountId, subLimit, onGoAccount, onInvite, onAddSub, onGoJobs, onGoCalendar, onOpenJob, onGoContractors, onNewJob, onAssign, onRequestDocs, onOpenSub, onReviewDoc, onVerifyLicense, properties, onGoProperties, onAddProperty, onApproveJob, onDeclineJob, onVisitOutcome = null, users = [], runsAccount = true, visits = [], unitWord = "Unit",
   words = { one: "contractor", One: "Contractor", many: "contractors", Many: "Contractors" },
   invites = [], connectsOut = [], onOpenInvite, onOpenConnect,
   connectsIn = [], onRespondConnect, onReloadConnects, clientWork = null,
@@ -29724,7 +29768,7 @@ function AdminDashboard({ onSeenApplicant = null, applications = [], onDecideApp
           onAddSub={onAddSub} onNewJob={onNewJob} onGoContractors={onGoContractors} words={words}
           properties={properties} onAddProperty={onAddProperty}
           hireable={hireable} myCompany={myCompany} onGoCompany={onGoCompany}
-          kind={kind} onGoDocs={onGoDocs} />}
+          kind={kind} onGoDocs={onGoDocs} onGoCrews={onGoCrews} onGoPassport={onGoPassport} />}
 
         {/* The pack, always. The set-up checklist is temporary by design -- it
             disappears once finished, and can be dismissed before that -- and
