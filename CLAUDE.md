@@ -17945,6 +17945,18 @@ refactor.
   the guard-reports-to-nobody shape again: the deploys gate on lint, not on
   this suite.
 
+
+- **THE ESTIMATE EDITOR'S ROWS LAY OUT BY THEIR SECTION'S WIDTH, NOT THE
+  SCREEN'S.** Reported from an iPad: each line item's description box and each
+  phase's name box collapsed to a sliver under the box beside it, and the
+  Description heading ran into Type. The rows were fixed columns plus one
+  flexible one, switched only by a screen-width media query, and the editor
+  sits in a modal narrower than the screen. So the flexible column got nothing.
+  Each `.est-sec` is now a container, and under 640px of section the
+  description (or phase name) takes its own line, with the rest under it.
+  Safari's date inputs are held to their column. `test:crmplusui` measures
+  every line and phase at 1280, 820 and 390px (no overlap, first box at least
+  120px, nothing past the section); the old CSS fails it at 22px.
 ## Working here
 
 - The app is `app/` (Vite + React, one large `App.tsx`), the API is

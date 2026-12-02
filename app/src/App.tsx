@@ -58625,11 +58625,12 @@ button.job-insp:hover{border-color:#2f5577}
 .prop-line-head{font-size:12px;color:var(--ink-soft);font-weight:700}
 .prop-line-total{text-align:right;font-variant-numeric:tabular-nums}
 .prop-total{text-align:right;font-size:17px;margin:4px 0}
-@media (max-width:700px){.prop-line{grid-template-columns:minmax(0,1fr) 100px 24px;row-gap:6px}
+@container (max-width:640px){
+  .prop-line{grid-template-columns:minmax(0,1.2fr) minmax(0,.7fr) minmax(0,1fr) 28px;row-gap:6px;padding-bottom:10px;border-bottom:1px dashed var(--line)}
   .prop-line > input:first-child{grid-column:1 / -1}
+  .prop-line .prop-line-total{grid-column:1 / 4}
   .prop-line-head{display:none}
-  .prop-line .prop-line-total{grid-column:auto}
-  .prop-line{padding-bottom:8px;border-bottom:1px dashed var(--line)}}
+}
 .prop-list,.lead-file-list,.comm-rows{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
 .prop-row{border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:var(--card);display:flex;flex-direction:column;gap:8px}
 .prop-row>.note,.prop-row>.prop-link{margin:0}
@@ -58751,6 +58752,12 @@ button.job-insp:hover{border-color:#2f5577}
 /* The editor: sections in the order the estimate reads. */
 .est-editor{display:flex;flex-direction:column;gap:14px}
 .est-sec{border:1px solid var(--line);border-radius:14px;padding:16px;background:var(--card);display:flex;flex-direction:column;gap:10px}
+/* The rows below lay out by the width of their own section, not the screen:
+   the editor sits in a modal, so on an iPad the screen is wide and the
+   section is not, and the description and phase boxes collapsed to slivers
+   under the boxes beside them. */
+.est-sec{container-type:inline-size}
+.est-sec input[type=date]{-webkit-appearance:none;appearance:none;display:block;width:100%;min-width:0}
 .est-sec h3{margin:0;font-size:15.5px;font-weight:800;display:flex;gap:8px;align-items:baseline}
 .est-office{background:var(--paper);border-style:dashed}
 .est-logo-row{display:flex;gap:14px;align-items:center;flex-wrap:wrap;border:1px solid var(--line);border-radius:14px;padding:14px 16px;background:var(--card)}
@@ -58772,8 +58779,10 @@ button.job-insp:hover{border-color:#2f5577}
 .est-margin-out{display:flex;flex-direction:column;gap:6px}
 .est-margin-out span{font-size:14px;font-weight:600}
 .est-margin-out b{min-height:44px;display:flex;align-items:center;font-size:20px;color:var(--brand)}
-@media (max-width:700px){.est-phase-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 28px}
+@container (max-width:640px){
+  .est-phase-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 28px;row-gap:6px;padding-bottom:10px;border-bottom:1px dashed var(--line)}
   .est-phase-row > input:first-child{grid-column:1 / -1}
+  .est-phase-row > select{grid-column:1 / 3}
   .est-task-row{grid-template-columns:22px minmax(0,1fr) 28px}
   .est-task-row > input[type=date],.est-task-row > input:nth-child(4){grid-column:2 / 3}}
 /* The list of estimates on a lead. */

@@ -200,6 +200,32 @@ try {
   t.ck("the estimate offers the company logo", !!(await page.$("[data-est-logo-row] [data-est-logo-upload]")));
   t.ck("and opens on the phases and details a roof needs", await page.evaluate(() => document.querySelectorAll("[data-est-phase]").length === 5
     && [...document.querySelectorAll("[data-est-detail] input[aria-label=Detail]")].map((i) => i.value).includes("Roof size")));
+  // Reported from an iPad: the description and phase boxes collapsed to
+  // slivers under the boxes beside them, because the rows laid out by the
+  // screen's width and the editor sits in a narrower modal. Every row's boxes
+  // must not overlap, and the first box must be wide enough to type in.
+  const rowLayout = () => page.evaluate(() => {
+    const bad = [];
+    for (const row of document.querySelectorAll("[data-prop-line], [data-est-phase]")) {
+      const kids = [...row.children].filter((c) => c.offsetParent).map((c) => c.getBoundingClientRect());
+      if (kids[0].width < 120) bad.push(`${row.getAttribute("data-prop-line") ?? "phase " + row.getAttribute("data-est-phase")}: first box ${Math.round(kids[0].width)}px`);
+      for (let a = 0; a < kids.length; a++) for (let b = a + 1; b < kids.length; b++) {
+        const x = kids[a], y = kids[b];
+        if (x.left < y.right - 1 && y.left < x.right - 1 && x.top < y.bottom - 1 && y.top < x.bottom - 1) bad.push(`row ${row.getAttribute("data-prop-line") ?? row.getAttribute("data-est-phase")}: boxes ${a} and ${b} overlap`);
+      }
+      const sec = row.closest(".est-sec").getBoundingClientRect();
+      for (const k of kids) if (k.right > sec.right + 1) bad.push("a box runs past its section");
+    }
+    return bad;
+  });
+  for (const [w, h] of [[1280, 900], [820, 1180], [390, 844]]) {
+    await page.setViewport({ width: w, height: h });
+    await wait(250);
+    const bad = await rowLayout();
+    t.ck(`at ${w}px every estimate row has room for its boxes`, bad.length === 0, bad.slice(0, 4).join("; "));
+  }
+  await page.setViewport({ width: 1280, height: 900 });
+  await wait(200);
   await setVal(page, '[data-prop-line="0"] input[aria-label="Description"]', "Tear off and replace");
   await setVal(page, '[data-prop-line="0"] input[aria-label="Price each"]', "14000");
   await setVal(page, '[data-prop-line="1"] input[aria-label="Description"]', "Gutters");
