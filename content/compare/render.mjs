@@ -22,6 +22,7 @@
 // heading and every table cell in the source reaches the page, which is the
 // only thing that makes a hand-rolled renderer safe to use.
 import { HEAD_TAGS } from "../gtag.mjs";
+import { SKIN_TAGS } from "../skin.mjs";
 
 const esc = (s) => String(s)
   .replace(/&(?!(?:[a-zA-Z]+|#\d+);)/g, "&amp;")
@@ -249,6 +250,7 @@ ${chrome.fonts}
 <script type="application/ld+json">${ldJson({ "@context": "https://schema.org", "@graph": graph })}</script>
 ${chrome.css}
 <style>${PAGE_CSS}</style>
+${SKIN_TAGS}
 </head>
 <body>
 ${chrome.header}

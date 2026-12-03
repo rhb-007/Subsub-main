@@ -16,6 +16,7 @@
 !/*.webp
 !/*.ico
 !/*.svg
+!/site-skin.css
 !/*.webmanifest
 !/robots.txt
 !/sitemap.xml

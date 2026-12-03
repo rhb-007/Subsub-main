@@ -1,0 +1,137 @@
+/* THE MARKETING SITE'S SKIN, laid over every page's own styles and loaded
+   last, so it wins on order with no specificity added. The same look as the
+   app and the console: a concrete page, near-black type and dark bands, square
+   corners, hairlines instead of shadows, and monospaced small-caps labels over
+   large tight headlines. SubSub green is the one accent.
+
+   Every page names its colors the same way (--forest, --gold, --bone, --rule,
+   --r), so most of this is those names redefined. To try another palette,
+   change the block below and nothing else.
+
+   Small caps, never text-transform: they read as capitals on screen while the
+   text stays as written, which is what screen readers and the site's own
+   tests read. */
+
+:root{
+  /* Palette A: concrete + SubSub green. */
+  --ink:#0d0f0e;
+  --forest:#0a0b0b;        /* the dark bands and the header */
+  --forest-lift:#17191a;
+  --forest-line:#2e3230;
+  --bone:#ecedea;          /* the light alternate band */
+  --rule:#d3d5d0;
+  --muted:#5c605d;
+  --gold:#1d6b4b;          /* the accent: buttons, bullets, focus */
+  --gold-dk:#0f4e35;
+  --gold-ink:#1d6b4b;
+  --accent-on-dark:#5fd39a;
+  --r:3px;
+  --ui:'Inter Tight','Inter',system-ui,sans-serif;
+  --mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+
+body{font-family:Inter,system-ui,sans-serif}
+h1,h2,h3{font-family:var(--ui);font-weight:600;letter-spacing:-.045em}
+
+/* Buttons: square, small caps, the accent filled. */
+.btn{border-radius:2px;font-family:var(--mono);font-weight:600;font-variant-caps:all-small-caps;
+  letter-spacing:.05em;font-size:19px}
+.btn-sm{font-size:17.5px}
+.btn-lg{font-size:20px}
+.btn-gold,nav.top a.btn-gold{background:var(--gold);color:#fff}
+.btn-gold:hover,nav.top a.btn-gold:hover{background:var(--gold-dk);color:#fff}
+.btn-forest{background:var(--ink)}
+.btn-ghost{border-width:1px}
+.btn-ghost-d{border:1px solid #5a5f5c;color:#fff}
+.btn-ghost-d:hover{background:#fff;color:var(--ink)}
+:focus-visible{outline-color:var(--gold)}
+
+/* The header: a black bar with a hairline under it. */
+header.site{border-bottom:1px solid var(--forest-line)}
+nav.top{font-family:var(--mono);font-variant-caps:all-small-caps;letter-spacing:.06em;font-size:18px}
+nav.top a{color:#b9bfbb}
+
+/* Labels over headlines. */
+.eyebrow{border-radius:0;background:none;padding:0;color:var(--muted);font-family:var(--mono);
+  font-variant-caps:all-small-caps;letter-spacing:.08em;font-size:17px;font-weight:600}
+.eyebrow-d{color:var(--accent-on-dark);background:none}
+.lede-d{color:#b9bfbb}
+
+/* Surfaces: square, hairlines, no lift. */
+.card,.plan{border-radius:var(--r);box-shadow:none}
+.shadow-lift{box-shadow:none}
+.sec-bone{border-color:var(--rule)}
+
+/* SQUARE CORNERS. Every selector on the site's pages, generated ones included, with a radius from 4px to
+   16px, collected once by a script and squared here; circles and pills keep
+   their shape. A page that adds a new rounded rule after this list was made
+   keeps its radius until the list is regenerated. */
+
+.add-line,
+.appwin,
+.aw-mark,
+.bk-chosen,
+.bk-steps,
+.btn,
+.btn-google,
+.cal-day,
+.cal-nav button,
+.cmp-t tr,
+.cookie-choice,
+.counter,
+.cycle,
+.cycle button,
+.dev-cta,
+.dev-int,
+.dev-pre,
+.dev-start-card,
+.dev-start-card .dev-start-btn,
+.dev-what-card,
+.dev-wrap code,
+.field input,
+.field select,
+.field textarea,
+.freepill,
+.g-done,
+.icon-x,
+.int,
+.ld-card,
+.lic-answer,
+.lic-cta,
+.lic-cta .btn,
+.lic-docs .n,
+.lic-docs li,
+.lic-facts,
+.lic-grid a,
+.lic-quirk,
+.limit,
+.logo-box,
+.logo-drop,
+.nav-toggle,
+.pain .mk,
+.picked,
+.planpill,
+.qa summary:focus-visible,
+.rl-n,
+.role span,
+.slot,
+.snap,
+.tl-btn,
+.tl-card,
+.tl-cta,
+.tl-field input,
+.tl-field select,
+.tl-gate,
+.tl-matches li,
+.tl-verdict,
+.units-ask,
+.units-band,
+.url{border-radius:3px}
+
+/* The tick marks are inline SVG with a gold stroke; the logo's gold fill is
+   the brand mark and stays. */
+svg[stroke="#E39B32"],svg [stroke="#E39B32"]{stroke:var(--gold)}
+
+/* The licensing pages' dark call-to-action band set its button text dark for
+   the old gold; on the green it has to be white. */
+.lic-sub-cta .btn{color:#fff}

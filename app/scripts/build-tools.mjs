@@ -22,6 +22,7 @@
 // checked live), so no two pages say the same thing with a name swapped.
 
 import { HEAD_TAGS } from "../../content/gtag.mjs";
+import { SKIN_TAGS } from "../../content/skin.mjs";
 import { writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -171,6 +172,7 @@ ${chrome.fonts}
 ${chrome.css}
 <style>${PAGE_CSS}</style>
 <script>window.SUBSUB_API = window.SUBSUB_API || (/^(localhost|127\\.0\\.0\\.1)$/.test(location.hostname) ? 'http://127.0.0.1:8787/api' : '${API}');</script>
+${SKIN_TAGS}
 </head>
 <body>
 ${atDepth(chrome.header, depth)}

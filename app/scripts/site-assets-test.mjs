@@ -48,7 +48,7 @@ for (const p of ["CLAUDE.md", "EASY-PAY.md", "LAUNCH.md", "README.md", "wrangler
 // BY SHAPE, which is the assertion a new private file cannot slip past: every
 // published path is a root-level site file or lives under one of the three
 // generated sections.
-const SITE = /^(?:[^/]+\.(?:html|png|webp|ico|svg|webmanifest)|robots\.txt|sitemap\.xml|(?:licensing|compare|blog|check|handyman-limits)\/.+)$/;
+const SITE = /^(?:[^/]+\.(?:html|png|webp|ico|svg|webmanifest)|site-skin\.css|robots\.txt|sitemap\.xml|(?:licensing|compare|blog|check|handyman-limits)\/.+)$/;
 const stray = published.filter((p) => !SITE.test(p));
 ck("everything published is a site file", stray.length === 0, stray.slice(0, 8).join(", "));
 const markdown = published.filter((p) => /\.(md|js|mjs|ts|tsx|sql|json|jsonc|yml|toml)$/.test(p));

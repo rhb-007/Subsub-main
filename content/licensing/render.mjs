@@ -11,6 +11,7 @@
 // to ask for. Same facts, different door.
 
 import { HEAD_TAGS } from "../gtag.mjs";
+import { SKIN_TAGS } from "../skin.mjs";
 import { LEVEL_LABEL, answerFor, baselineOf, earnsPage, ASKED_ANYWAY, pageUrl }
   from "../../app/shared/licensing.js";
 
@@ -175,6 +176,7 @@ ${chrome.fonts}
 ${chrome.css}
 <style>${PAGE_CSS}</style>
 <script type="application/ld+json">${ldJson(ld)}</script>
+${SKIN_TAGS}
 </head>
 <body>
 ${atDepth(chrome.header, depth)}

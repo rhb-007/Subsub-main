@@ -18234,6 +18234,26 @@ refactor.
   - **And the console's filter boxes drew a box inside a box**: its 44px field
     rule bordered the dropdown inside each filter. Turned off for filter bars.
 
+- **THE MARKETING SITE WEARS THE SAME SKIN, FROM ONE SHARED STYLESHEET.**
+  `/site-skin.css`, loaded as the last thing in every page's head, so it wins
+  over the page's own styles on order. Every page names its colors the same
+  way (`--forest`, `--gold`, `--bone`, `--rule`, `--r`), so most of the skin is
+  those names redefined: the forest bands and header go near-black, the accent
+  goes SubSub green, and changing palette is one block at the top of one file.
+  The logo's gold is the brand mark and stays; the gold tick marks follow the
+  accent.
+  - **The root pages carry the two lines by hand** (the site has no build
+    step), and the licensing, comparison and tool generators write them from
+    `content/skin.mjs`. `test:siteskin` requires every published page to end
+    its head with exactly those lines, after every style block; dropping it
+    from one page fails two assertions.
+  - **Corners are a generated list.** Every selector on the site's pages,
+    generated ones included, with a radius from 4px to 16px, collected once
+    and squared in the skin. A rounded rule added after that keeps its radius
+    until the list is regenerated.
+  - **It is published**: `.assetsignore` allows `/site-skin.css`, and
+    `test:siteassets` knows it is a site file.
+
 ## Working here
 
 - The app is `app/` (Vite + React, one large `App.tsx`), the API is
