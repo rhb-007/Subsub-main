@@ -6949,12 +6949,13 @@ export default function SubSub() {
                   menu now, for the moment somebody needs to copy it. */}
               <span className="brand-txt">
                 <span className="brand-name">{brand.name}</span>
-                {/* A contact center seat books for the office from the
-                    office's own screen, so the header says which side of it
-                    they are on. */}
-                {role === "callcenter" && <span className="brand-ws" data-cc-label>{tt("Contact center")}</span>}
               </span>
             </button>
+            {/* A contact center seat books for the office from the office's
+                own screen, so the header says which side of it they are on.
+                Beside the logo and name, not under them, so it never sits in
+                the company's own mark. */}
+            {role === "callcenter" && <span className="brand-ws" data-cc-label>{tt("Contact center")}</span>}
           </h1>
           <div className="header-right">
             {/* What this seat can start, which is not the same for all of
@@ -55915,7 +55916,7 @@ a.meas-dl{text-decoration:none}
   display:flex;flex-direction:column;gap:4px}
 .caller-money-kpis dt{font-size:12px;font-weight:600;color:var(--ink-soft)}
 .caller-money-kpis dd{margin:0;font-size:24px;font-weight:800;font-variant-numeric:tabular-nums}
-.brand-ws{margin-top:2px;align-self:flex-start;font-size:10.5px;font-weight:700;letter-spacing:.06em;
+.brand-ws{margin-left:14px;align-self:center;flex:none;font-size:10.5px;font-weight:700;letter-spacing:.06em;
   text-transform:uppercase;color:var(--brand-ink,var(--brand));background:var(--brand-soft,rgba(31,122,77,.1));
   border-radius:999px;padding:2px 8px;white-space:nowrap}
 .brand-name{font-size:17px;font-weight:700;letter-spacing:-.02em;

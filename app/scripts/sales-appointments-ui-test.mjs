@@ -243,6 +243,11 @@ try {
     t.ck("Custom asks for dates", !!(await page.$("[data-rank-from]")) && !!(await page.$("[data-rank-to]")));
     await click(page, '[data-rank-win="day"]');
     // The header says which side of the office this seat is on.
+    const ccBox = await page.evaluate(() => { const t = document.querySelector("[data-cc-label]"), b = document.querySelector(".brand-home");
+      if (!t || !b) return null; const r = t.getBoundingClientRect(), q = b.getBoundingClientRect();
+      return { left: Math.round(r.left), homeRight: Math.round(q.right), top: Math.round(r.top), homeBottom: Math.round(q.bottom), homeTop: Math.round(q.top) }; });
+    t.ck("the Contact center tag sits to the right of the logo and name, on their line", !!ccBox && ccBox.left >= ccBox.homeRight
+      && ccBox.top < ccBox.homeBottom && ccBox.top >= ccBox.homeTop - 4, JSON.stringify(ccBox));
     t.ck("the header says Contact center", (await page.evaluate(() => document.querySelector("[data-cc-label]")?.textContent.trim())) === "Contact center");
     // What their bookings became: pipeline, closed revenue, and the rate.
     const cm = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll("[data-cm]")].map((x) => [x.dataset.cm, x.innerText.trim()])));
