@@ -40,7 +40,7 @@ for (const vp of [{ width: 1024, height: 1366 }, { width: 390, height: 844 }]) {
   const r = await read();
   t.ck("the card and both buttons are drawn", !r.missing, JSON.stringify(r));
   if (!r.missing) {
-    t.ck("Google is a full-width white button at least 44px tall", r.gH >= 44 && Math.abs(r.gW - r.inner) < 2 && /255, 255, 255/.test(r.gBg) && r.gRadius >= 8, JSON.stringify(r));
+    t.ck("Google is a full-width white button at least 44px tall", r.gH >= 44 && Math.abs(r.gW - r.inner) < 2 && /255, 255, 255/.test(r.gBg) && r.gRadius >= 2, JSON.stringify(r));
     t.ck("the password option is full width and the same height", r.aH === r.gH && Math.abs(r.aW - r.inner) < 2, JSON.stringify(r));
     t.ck("stacked, not side by side, with a gap between them", !r.sameRow && r.gap >= 8, JSON.stringify(r));
     t.ck("the password option is the quieter of the two", /rgba\(0, 0, 0, 0\)|transparent/.test(r.aBg), JSON.stringify(r));

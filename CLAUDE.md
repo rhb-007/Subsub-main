@@ -18205,6 +18205,35 @@ refactor.
   `test:salesapptui` (126) reads the title, that the greeting is above the
   first box, and the order of the questions.
 
+- **THE APP AND THE CONSOLE WEAR ONE SKIN: CONCRETE PAGE, NEAR-BLACK TYPE AND
+  BUTTONS, SQUARE CORNERS, HAIRLINES, MONOSPACED SMALL-CAPS LABELS.** Asked for
+  as a redesign that does not look like a stock design, toward Anduril's
+  aesthetic, keeping SubSub green as the one accent.
+  - **`SKIN_CSS` is laid over the sheet, never into it.** Each rule repeats the
+    selector it replaces and comes after it, so it wins on order with no
+    specificity added, and `withDark` builds its dark twins like every other
+    rule. No layout moved and no markup changed, which is why it could ship
+    across a hundred screens at once.
+  - **`squareCorners` takes every radius from 4px to 16px down to 3px** in one
+    pass over the sheet. Circles and pills (50%, 999px, 18px and up) keep their
+    shape, because an avatar gone square reads as broken.
+  - **Labels are `font-variant-caps: all-small-caps`, never
+    `text-transform: uppercase`.** They read as capitals on screen while the
+    text stays as written, which is what screen readers and the browser suites'
+    `innerText` read. Small caps draw at about 0.7 of the size, so those rules
+    are set 1.3 times larger. Company names keep their own case.
+  - **The fonts are Inter, Inter Tight and JetBrains Mono** from Google Fonts,
+    loaded in `index.html`. Inter had been named in rules for years and never
+    loaded, so the app was drawing the system font.
+  - **What it changed in the suites:** four assertions pinned the old look (the
+    sign-in button's radius, the unread badge being a round pill, a chip's
+    height, the estimate's View button fitting beside its Draft chip). Two were
+    fixed in the skin and two moved to the new rule. Every other failure in the
+    116-suite run fails the same way on the branch before it: dates in
+    fixtures that have passed, and suites that need the full local stack.
+  - **And the console's filter boxes drew a box inside a box**: its 44px field
+    rule bordered the dropdown inside each filter. Turned off for filter bars.
+
 ## Working here
 
 - The app is `app/` (Vite + React, one large `App.tsx`), the API is

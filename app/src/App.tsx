@@ -60082,7 +60082,7 @@ const SKIN_CSS = `
 .tabs button.on{background:none;box-shadow:none;color:var(--ink);border-bottom-color:var(--ink)}
 .tabs .count{border-radius:2px;font-family:var(--mono);font-size:12px}
 .ss-main{padding-top:28px}
-.btn-solid{background:var(--ink);color:var(--card);border-radius:2px;font-family:var(--mono);font-size:17.6px;
+.btn-solid{background:var(--ink);color:var(--card);border-radius:2px;font-family:var(--mono);font-size:16px;
   font-weight:600;font-variant-caps:all-small-caps;letter-spacing:.05em;padding:11px 18px}
 .btn-solid:hover{background:#2a2e2c}
 .btn-ghost{border:1px solid var(--ink);background:transparent;border-radius:2px;font-family:var(--mono);
@@ -60114,15 +60114,15 @@ const SKIN_CSS = `
 .seg-tabs button{border-radius:0;font-family:var(--mono);font-size:16.9px;font-weight:600;font-variant-caps:all-small-caps;
   letter-spacing:.05em;border-bottom:2px solid transparent;margin-bottom:-1px;padding:10px 14px}
 .seg-tabs button.on{background:none;box-shadow:none;border-bottom-color:var(--ink)}
-.tn-chip{border-radius:2px;font-family:var(--mono);font-size:15.6px;letter-spacing:.06em;font-variant-caps:all-small-caps}
+.tn-chip{border-radius:2px;font-family:var(--mono);font-size:13px;line-height:1.25;letter-spacing:.06em;font-variant-caps:all-small-caps}
 .sec-count{border-radius:2px;font-family:var(--mono)}
 .pf-top{background:#0a0b0b;border-bottom:1px solid #2a2d2b}
 .pf-nav button{font-family:var(--mono);font-size:16.9px;font-variant-caps:all-small-caps;letter-spacing:.05em;border-radius:0}
 .pf-root{font-family:var(--ui)}
-.empty{font-family:var(--mono);font-size:17.6px;font-variant-caps:all-small-caps;letter-spacing:.05em}
+.empty{font-family:var(--mono);font-size:16px;font-variant-caps:all-small-caps;letter-spacing:.05em}
 
 /* The controls the token pass could not reach. */
-.add-btn{background:var(--ink);color:var(--card);font-family:var(--mono);font-size:17.6px;font-variant-caps:all-small-caps;letter-spacing:.05em}
+.add-btn{background:var(--ink);color:var(--card);font-family:var(--mono);font-size:16px;font-variant-caps:all-small-caps;letter-spacing:.05em}
 .add-btn:hover{background:#2a2e2c}
 .user-btn{background:transparent}
 .btn-notify{font-family:var(--mono);font-size:16.9px;font-variant-caps:all-small-caps;letter-spacing:.05em}
@@ -60143,6 +60143,12 @@ const SKIN_CSS = `
 .pf-panel{box-shadow:none}
 .sh-head h3,.cpack-head h3{font-family:var(--mono);font-size:16.9px;font-weight:600;font-variant-caps:all-small-caps;letter-spacing:.07em;color:var(--ink-soft)}
 .pf-refresh{font-family:var(--mono);font-variant-caps:all-small-caps;letter-spacing:.05em;font-size:16.9px}
+.est-view{padding:7px 10px;font-size:14px}
+/* A filter's box already draws the border, so the field inside it does not
+   draw a second one. The console's 44px field rule outranks a plain selector
+   on specificity, hence the flag, kept to these two fields. */
+.pf-root .fbar .fbar-sel select,.pf-root .fbar .fbar-q input{border:0 !important;background:transparent !important;
+  box-shadow:none !important;min-height:40px;padding-left:4px}
 `;
 const DARK_TOKENS = `:root[data-theme="dark"]{color-scheme:dark;--paper:#0a0b0b;--card:#121413;
   --ink:#eceeec;--ink-soft:#9aa29d;--line:#2a2e2c;--brand:#4fae80;--brand-dk:#6cc095;

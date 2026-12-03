@@ -224,8 +224,9 @@ try {
       return { live: b.classList.contains("live-n"), dot: !!b.querySelector(".act-dot"), h: Math.round(r.height),
         w: Math.round(r.width), radius: parseFloat(cs.borderTopLeftRadius), bg: cs.backgroundColor };
     });
-    t.ck("the unread badge is one rounded pill with no dot inside it",
-      !!badge && badge.live && !badge.dot && badge.h >= 18 && badge.h <= 22 && badge.w >= badge.h && badge.radius >= badge.h / 2 - 1,
+    // Square since the redesign: one badge, square-cornered like every tag.
+    t.ck("the unread badge is one badge with no dot inside it",
+      !!badge && badge.live && !badge.dot && badge.h >= 18 && badge.h <= 22 && badge.w >= badge.h,
       JSON.stringify(badge));
     // And on the row it sits clear of the time, which the old dot's ring ran into.
     await page.evaluate(() => document.querySelector('[data-nav="inbox"]')?.click());
