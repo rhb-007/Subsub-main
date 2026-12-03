@@ -163,9 +163,10 @@ try {
       JSON.stringify(rewardsFor({ codeKind: "sub", referredKind: "general_contractor" }))
         === JSON.stringify([{ kind: "sub_cash", beneficiary: "referrer", amountCents: 10000 }]));
     const gc = rewardsFor({ codeKind: "gc", referredKind: "property_manager", referredBilling: "annual", referrerBilling: "monthly" });
-    ck("a hiring account's code earns a month free for both, each at their own cycle",
-      gc.length === 2 && gc.find((r) => r.beneficiary === "referred").amountCents === 8250
-        && gc.find((r) => r.beneficiary === "referrer").amountCents === 9900, JSON.stringify(gc));
+    ck("a hiring account's code earns a month free for both, each at their own cycle, and $100 to the referrer",
+      gc.length === 3 && gc.find((r) => r.kind === "gc_credit" && r.beneficiary === "referred").amountCents === 8250
+        && gc.find((r) => r.kind === "gc_credit" && r.beneficiary === "referrer").amountCents === 9900
+        && gc.find((r) => r.kind === "sub_cash" && r.beneficiary === "referrer").amountCents === 10000, JSON.stringify(gc));
     ck("a subcontractor account paying nothing earns nobody anything",
       rewardsFor({ codeKind: "gc", referredKind: "subcontractor" }).length === 0);
     // The credit is a month of what billing charges -- read off the Worker's
@@ -292,8 +293,12 @@ try {
     sent.stripe.length = 0;
     await paid(S.env, "cus_viagc", 9900);
     const r = rewardsOf(S.db, viaGc);
-    ck("a hiring account's referral paying earns two credits", r.length === 2 && r.every((x) => x.kind === "gc_credit"), JSON.stringify(r));
-    ck("both applied", r.every((x) => x.status === "applied" && x.processor_ref), JSON.stringify(r.map((x) => [x.beneficiary, x.status, x.error])));
+    const credits = r.filter((x) => x.kind === "gc_credit");
+    const cash = r.filter((x) => x.kind === "sub_cash");
+    ck("a hiring account's referral paying earns two credits and $100", r.length === 3 && credits.length === 2
+      && cash.length === 1 && cash[0].beneficiary_account_id === "acc_gc" && !cash[0].beneficiary_company_id, JSON.stringify(r));
+    ck("both credits applied, and the $100 waits to be checked", credits.every((x) => x.status === "applied" && x.processor_ref)
+      && cash[0]?.status === "pending", JSON.stringify(r.map((x) => [x.kind, x.beneficiary, x.status, x.error])));
     const calls = sent.stripe.filter((x) => /balance_transactions/.test(x.url));
     ck("as negative customer-balance transactions, one per side",
       calls.length === 2 && calls.every((x) => Number(x.body.amount) === -9900 && x.body.currency === "usd"),
@@ -424,7 +429,7 @@ try {
     S.db.prepare(`DELETE FROM referral_attributions WHERE subject_id = ?`).run(viaGc);
     row = runCheck(S.db);
     ck("and each counts the row it exists to catch",
-      row.m075_inv_paid_unreferenced === 1 && row.m075_inv_credit_unrecorded === 1 && row.m075_inv_reward_unattributed === 2,
+      row.m075_inv_paid_unreferenced === 1 && row.m075_inv_credit_unrecorded === 1 && row.m075_inv_reward_unattributed === 3,
       JSON.stringify([row.m075_inv_reward_unattributed, row.m075_inv_paid_unreferenced, row.m075_inv_credit_unrecorded]));
   }
 

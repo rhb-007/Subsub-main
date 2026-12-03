@@ -9185,6 +9185,9 @@ export default function SubSub() {
             onUploadDoc={(k, fn) => uploadSubDoc(mySub.id, k, fn)}
             onDeleteDoc={(k) => deleteSubDoc(mySub.id, k)}
             seatSetup={!!mySub && can("portal")}
+            viewAsPreview={viewAsFrom && viewAsFrom.accountId === currentAccountId && viewAsFrom.userId !== currentUserId
+              ? { realName: users.find((u) => u.id === viewAsFrom.userId)?.name || "",
+                viewedName: users.find((u) => u.id === currentUserId)?.name || tt("this teammate") } : null}
             onSaveSeatLicense={async (v) => {
               await api.patchSub(mySub.id, v);
               patchCompany(mySub.id, v);
@@ -37105,7 +37108,7 @@ const REWARD_WORDS = {
   },
 };
 
-function ReferScreen({ fromName }) {
+function ReferScreen({ fromName, preview = null }) {
   const [data, setData] = useState(null);
   const [err, setErr] = useState("");
   const [text, setText] = useState("");
@@ -37126,7 +37129,11 @@ function ReferScreen({ fromName }) {
   if (!data.available) return null;
 
   const isSub = data.kind === "sub";
-  const message = inviteText({ fromName, company: data.from, link: data.link });
+  // VIEW AS shows somebody else's screens with the signed-in admin's data:
+  // the server answers as the admin, so this is the ADMIN's code and the
+  // ADMIN's company. Putting the viewed person's name in front of that would
+  // read as their invite with somebody else's company on it.
+  const message = inviteText({ fromName: preview ? preview.realName : fromName, company: data.from, link: data.link });
   const entries = [...picked, ...splitContacts(text)];
   const emails = [...new Set(entries.filter((e) => e.kind === "email").map((e) => e.value))];
   const phones = entries.filter((e) => e.kind === "phone");
@@ -37177,14 +37184,19 @@ function ReferScreen({ fromName }) {
       <div className="page-head">
         <h2>{isSub ? tt("Add a GC") : tt("Refer a GC")}</h2>
       </div>
+      {preview && (
+        <p className="refer-preview" data-refer-preview>
+          {tt("View as shows your own referral link here, not {name}'s. Theirs carries their own company name, and they see it when they sign in.", { name: preview.viewedName })}
+        </p>
+      )}
       <section className="refer-hero">
         <div className="refer-earn">
           <Gift size={22} />
           <div>
-            <h3>{isSub ? tt("Earn $100 for every GC who signs up and starts paying") : tt("You both get a month of Scale free")}</h3>
+            <h3>{isSub ? tt("Earn $100 for every GC who signs up and starts paying") : tt("$100 for you, and a month of Scale free for you both")}</h3>
             <p>{isSub
               ? <>{tt("Send the GCs you work for your link. When one of them joins and starts paying for SubSub, you earn $100 and the")}{" "}<b>{tt("Preferred Sub")}</b>{" "}{tt("badge on your profile.")}</>
-              : <>{tt("When a general contractor or property manager you send here starts paying, a month of Scale is credited to their bill and to yours.")}</>}</p>
+              : <>{tt("When a general contractor or property manager you send here becomes a paying customer, you earn $100 cash, and a month of Scale is credited to their bill and to yours. Every referral that starts paying earns it again.")}</>}</p>
           </div>
           {data.preferredSub && (
             <span className="refer-badge" title={tt("You brought a paying GC onto SubSub")}>
@@ -37550,7 +37562,7 @@ function PlatformReferrals({ admin }) {
       }[e?.body?.error] || "That didn't save. Try again.");
     }
   };
-  const words = { sub_cash: "Sub · $100", gc_credit: "Month free" };
+  const words = { sub_cash: "Cash · $100", gc_credit: "Month free" };
   const last = acq?.overall?.[acq.overall.length - 1];
   return (
     <div className="pf-referrals">
@@ -37629,7 +37641,7 @@ function PlatformReferrals({ admin }) {
         <div className="pf-section-hd"><h3>Rewards ledger</h3>
           <span className="pf-ledger-filters">
             <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Kind">
-              <option value="">All kinds</option><option value="sub_cash">Sub $100</option><option value="gc_credit">Month free</option>
+              <option value="">All kinds</option><option value="sub_cash">Cash $100</option><option value="gc_credit">Month free</option>
             </select>
             <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status">
               <option value="">All statuses</option>
@@ -40537,7 +40549,7 @@ function ContractorPortal({ weather = null, sub, jobs, pane, mine, elsewhere = [
   connectRequests = [], onRespondConnect, onReloadConnects, serviceCalls, onConfirmCall, changeOrders, onRespondCO, onVoidCO, onRequestChange, onOrderUniform, onGoDocs, onViewWO, onToggleCrewDay, onToggleCrewAvailable, onSetAutoSchedule, onSetWarranty, onSetCategories, onSetCaps, onUploadDoc, onDeleteDoc, onRespond, onSetCrews, onSetCoverage, crewSaveErr = "",
   overflowStanding, overflowOffers = [], onSetOverflowOptIn, onRespondOverflow,
   onAnswerVisit, onProposeVisit, onSuggestSpan = null, onGoPane, aimAuto = null, actAway = false,
-  seatSetup = false, onSaveSeatLicense = null }) {
+  seatSetup = false, onSaveSeatLicense = null, viewAsPreview = null }) {
   const [sub2, setSub2] = useState("trades");
   // THE SAME SET-UP CARD AND PACK CARD A SUBCONTRACTOR'S OWN ACCOUNT HAS.
   // Asked for as "we need them to do the same things whenever they are on a
@@ -41027,7 +41039,7 @@ function ContractorPortal({ weather = null, sub, jobs, pane, mine, elsewhere = [
       {pane === "crews" && <MyCrews crews={sub.crews || []} onSave={onSetCrews} saveErr={crewSaveErr} />}
 
 
-      {pane === "refer" && <ReferScreen fromName={me?.name} />}
+      {pane === "refer" && <ReferScreen fromName={me?.name} preview={viewAsPreview} />}
 
       {pane === "uniforms" && (
         <UniformOrder sub={sub} orders={orders} onOrder={onOrderUniform} brand={brand} />
@@ -55895,6 +55907,8 @@ a.meas-dl{text-decoration:none}
 .brand-initials{display:grid;place-items:center;background:var(--brand);color:#fff;border-radius:8px;
   font-size:12px;font-weight:800;padding:0 8px;letter-spacing:.02em}
 .brand-txt{display:flex;flex-direction:column;min-width:0}
+.refer-preview{margin:0 0 14px;padding:10px 12px;border-radius:10px;background:var(--paper);
+  border:1px dashed var(--line);font-size:13px;color:var(--ink-soft)}
 .caller-money{margin-bottom:22px}
 .caller-money-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:10px 0 0}
 .caller-money-kpis > div{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:12px 14px;

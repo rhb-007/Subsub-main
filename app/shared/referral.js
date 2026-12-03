@@ -115,9 +115,14 @@ export function rewardsFor({ codeKind, referredKind, referredBilling, referrerBi
     return [{ kind: "sub_cash", beneficiary: "referrer", amountCents: SUB_CASH_CENTS }];
   }
   if (codeKind === "gc") {
+    // A month free for both, and $100 to whoever sent them, paid by hand like
+    // a sub's. Stored under the same cash kind (the table's CHECK lists two),
+    // against the referrer's ACCOUNT rather than a company, so it never reads
+    // as a Preferred Sub badge.
     return [
       { kind: "gc_credit", beneficiary: "referred", amountCents: monthCreditCents(referredBilling) },
       { kind: "gc_credit", beneficiary: "referrer", amountCents: monthCreditCents(referrerBilling) },
+      { kind: "sub_cash", beneficiary: "referrer", amountCents: SUB_CASH_CENTS },
     ];
   }
   return [];

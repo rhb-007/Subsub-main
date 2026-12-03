@@ -18163,6 +18163,28 @@ refactor.
     `test:crmleads` pins the arithmetic, including somebody else's sale
     staying out.
 
+- **A HIRING ACCOUNT'S REFERRAL EARNS $100 AS WELL AS THE MONTH FREE, AND
+  VIEW AS NO LONGER PUTS THE VIEWED PERSON'S NAME ON THE ADMIN'S INVITE.**
+  Asked for with Refer a GC on screen: it should say the month of Scale free
+  *"plus the referrer gets $100 cash for each referral that becomes a
+  customer"*, and the invite should carry the subcontractor's own company,
+  not Outerhome.
+  - **`rewardsFor` gives a GC code three rows**: the two month-free credits as
+    before, and `sub_cash` of `SUB_CASH_CENTS` to the referrer, against the
+    referrer's **account** (no company, so it can never read as a Preferred Sub
+    badge). The kind is reused because `referral_rewards.kind` has a CHECK
+    listing two, and a new value would be a table rebuild. It is paid by hand
+    like a sub's, and the console labels it *Cash · $100*. Its admins are
+    emailed when it is earned.
+  - **The invite in the screenshot was View as.** View as swaps the person on
+    screen and the server still answers as the signed-in admin, so the page
+    drew Outerhome's own code and company beside Oleksandr's name. A real
+    contractor seat's invite already names its own company (`referrerName` on
+    the sub's code). On View as the page now says it is showing your own link,
+    and the message carries your own name, so it never reads as their invite
+    with your company on it.
+  `test:referral` (85) was moved to the new rule.
+
 ## Working here
 
 - The app is `app/` (Vite + React, one large `App.tsx`), the API is

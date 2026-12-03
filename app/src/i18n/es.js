@@ -1551,4 +1551,8 @@ export default {
   "Cleared what {list} shared with another market.": "Se quitó lo que {list} compartía con otro mercado.",
   "Cleared what {list} shared with other markets.": "Se quitó lo que {list} compartía con otros mercados.",
   "Contact center": "Centro de contacto",
+  "this teammate": "este compañero",
+  "View as shows your own referral link here, not {name}'s. Theirs carries their own company name, and they see it when they sign in.": "Ver como muestra aquí su propio enlace de recomendación, no el de {name}. El suyo lleva el nombre de su propia empresa, y lo ve al iniciar sesión.",
+  "$100 for you, and a month of Scale free for you both": "$100 para usted, y un mes de Scale gratis para los dos",
+  "When a general contractor or property manager you send here becomes a paying customer, you earn $100 cash, and a month of Scale is credited to their bill and to yours. Every referral that starts paying earns it again.": "Cuando un contratista general o administrador de propiedades que usted envíe aquí se convierte en cliente de pago, usted gana $100 en efectivo, y se acredita un mes de Scale en su factura y en la suya. Cada recomendación que empiece a pagar lo gana otra vez.",
 };

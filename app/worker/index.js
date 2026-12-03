@@ -4796,7 +4796,23 @@ async function referralOnPaid(env, account, invoiceId = null) {
           await logEvent(env, null, null, "referral.reward_earned", id,
             { kind: s.kind, beneficiary: s.beneficiary, amountCents: s.amountCents,
               code: code.code, referredAccountId: account.id });
-          if (s.kind === "sub_cash") {
+          if (s.kind === "sub_cash" && code.kind === "gc" && code.account_id) {
+            // A hiring account's $100: told to its admins, one email each.
+            const { results: admins } = await env.DB.prepare(
+              `SELECT DISTINCT u.name, u.email FROM memberships m JOIN users u ON u.id = m.user_id
+                WHERE m.account_id = ? AND m.role = 'admin' AND u.email IS NOT NULL`).bind(code.account_id).all();
+            for (const u of admins || []) {
+              const text = [
+                `Hi${u.name ? " " + String(u.name).split(" ")[0] : ""},`, "",
+                `${account.name} started paying for SubSub on your referral. You've earned $100, and a month of Scale is credited to your bill and theirs.`, "",
+                "We check each reward before paying it, usually within a few days, and will email you here about how you'd like it.", "",
+                "Thanks!", "The SubSub team",
+              ].join("\n");
+              const res = await sendEmail(env, { to: u.email, subject: "You earned $100 for a SubSub referral", text });
+              await logMail(env, { accountId: code.account_id, companyId: null, to: u.email,
+                kind: "referral_reward", subject: "You earned $100 for a SubSub referral", result: res }).catch(() => {});
+            }
+          } else if (s.kind === "sub_cash") {
             const co = await env.DB.prepare(`SELECT company, contact, email FROM companies WHERE id = ?`)
               .bind(code.company_id).first();
             if (co?.email) {
