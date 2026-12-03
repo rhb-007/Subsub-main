@@ -31046,7 +31046,7 @@ function AppointmentsView({ role, meId = null, ask = null, onAskUsed, onConvert,
       {pane === "dashboard" ? (caller
         // 112. One button for the contact center: the call is booking an
         // estimate, and the script adds the lead as it goes.
-        ? <button className="btn-solid" data-new-appt onClick={() => setApptStart({})}><PhoneCall size={16} /> New Call Lead</button>
+        ? <button className="btn-solid" data-new-call-lead onClick={() => setLeadForm({ stage: "lead", book: true })}><PhoneCall size={16} /> New Call Lead</button>
         : <button className="btn-solid" data-new-lead onClick={() => setLeadForm("new")}><UserPlus size={16} /> New lead</button>)
         : pane === "inbox" ? <button className="btn-solid" data-new-message onClick={() => setCompose(true)}><Send size={16} /> New message</button>
         : pane === "leads" ? <button className="btn-solid" data-new-lead onClick={() => setLeadForm("new")}><UserPlus size={16} /> Add a lead</button>
@@ -31218,6 +31218,7 @@ function AppointmentsView({ role, meId = null, ask = null, onAskUsed, onConvert,
       {leadForm && (
         <Modal onClose={() => setLeadForm(null)}>
           <LeadForm role={role} owners={leadData?.owners || []} onCancel={() => setLeadForm(null)}
+            accountName={accountName} meName={meName}
             bookFirst={leadForm === "book" || !!leadForm?.book} startStage={leadForm?.stage || null}
             onSaveAndBook={(l) => { upsertLead(l); setLeadForm(null); setFlowLead(l); setFlow("new");
               setFlash(`Added ${[l.firstName, l.lastName].filter(Boolean).join(" ")} as a ${stageTerm(l.stage).toLowerCase()}. Now book their estimate.`); }}
@@ -31803,7 +31804,18 @@ function leadRefusalText(e) {
 
 // Add a lead, or edit one. The stages offered follow the role: a call-center
 // seat can add a lead or a prospect and nothing that says somebody bought.
-function LeadForm({ role, owners = [], existing = null, onSaved, onCancel, onOpenExisting, onSaveAndBook = null, bookFirst = false, startStage = null }) {
+// A question the agent reads to the homeowner, above the box it fills. A
+// contact center seat types as they ask, so every box says what to ask for it.
+function AskLine({ children, k }) {
+  return <p className="crm-script call-say call-ask" data-ask={k}><span className="call-say-l">{tt("Ask")}</span>{children}</p>;
+}
+
+function LeadForm({ role, owners = [], existing = null, onSaved, onCancel, onOpenExisting, onSaveAndBook = null, bookFirst = false, startStage = null,
+  accountName = "", meName = "" }) {
+  // THE CALL IS A SCRIPT, for a contact center seat adding somebody new: it
+  // opens on the greeting, and every box carries the question that fills it.
+  const script = !existing && role === "callcenter";
+  const [direction, setDirection] = useState("inbound");
   const sales = SALES_ROLES.includes(role);
   // 111. The CRM's Add menu starts a lead at the stage picked, where this
   // seat may set it.
@@ -31837,15 +31849,38 @@ function LeadForm({ role, owners = [], existing = null, onSaved, onCancel, onOpe
       <h3 className="form-title">{existing ? "Edit lead" : startStage === "opportunity" ? "Add an opportunity"
         : startStage && firstStage !== "lead" ? `Add a ${stageTerm(firstStage).toLowerCase()}` : "Add a lead"}</h3>
       {!existing && startStage === "opportunity" && !sales && <p className="note" data-opp-note>Add them, then book their estimate. Booking is what makes them an opportunity.</p>}
-      {!existing && <p className="crm-script call-say" data-lead-say><span className="call-say-l">Say</span>"Who do I have the pleasure of speaking with? And the best number to reach you?"</p>}
+      {script && (
+        <section className="call-greet" data-call-greet>
+          <div className="call-dir" role="group" aria-label={tt("Call")}>
+            {[["inbound", tt("They called us")], ["outbound", tt("We're calling them")]].map(([id, label]) => (
+              <button key={id} type="button" className={direction === id ? "on" : ""} aria-pressed={direction === id}
+                data-call-dir={id} onClick={() => setDirection(id)}>{label}</button>
+            ))}
+          </div>
+          <p className="crm-script call-say" data-lead-say data-greeting><span className="call-say-l">{tt("Say")}</span>
+            {callSay("call", { f: { direction }, accountName, meName })}</p>
+        </section>
+      )}
+      {!existing && !script && <p className="crm-script call-say" data-lead-say><span className="call-say-l">Say</span>"Who do I have the pleasure of speaking with? And the best number to reach you?"</p>}
+      {script && <AskLine k="name">"{tt("Who do I have the pleasure of speaking with?")}"</AskLine>}
       <div className="fld-row">
         <label className="fld"><span>First name</span><input value={f.firstName} onChange={(e) => set({ firstName: e.target.value })} /></label>
         <label className="fld"><span>Last name</span><input value={f.lastName} onChange={(e) => set({ lastName: e.target.value })} /></label>
       </div>
+      {script && <AskLine k="phone">"{f.firstName.trim()
+        ? tt("Thanks, {name}. What's the best number to reach you?", { name: f.firstName.trim() })
+        : tt("What's the best number to reach you?")}"</AskLine>}
+      {script ? (
+        <label className="fld"><span>Mobile</span><input inputMode="tel" value={f.phone} onChange={(e) => set({ phone: e.target.value })} /></label>
+      ) : (
       <div className="fld-row">
         <label className="fld"><span>Mobile</span><input inputMode="tel" value={f.phone} onChange={(e) => set({ phone: e.target.value })} /></label>
         <label className="fld"><span>Email</span><input type="email" value={f.email} onChange={(e) => set({ email: e.target.value })} /></label>
       </div>
+      )}
+      {script && <AskLine k="email">"{tt("And an email address, so we can send you a confirmation?")}"</AskLine>}
+      {script && <label className="fld"><span>Email</span><input type="email" value={f.email} onChange={(e) => set({ email: e.target.value })} /></label>}
+      {script && <AskLine k="address">"{tt("What's the address of the home?")}"</AskLine>}
       <label className="fld"><span>Street</span><input value={f.address.street} onChange={(e) => set({ address: { ...f.address, street: e.target.value } })} /></label>
       <div className="fld-row">
         <label className="fld"><span>City</span><input value={f.address.city} onChange={(e) => set({ address: { ...f.address, city: e.target.value } })} /></label>
@@ -31853,7 +31888,8 @@ function LeadForm({ role, owners = [], existing = null, onSaved, onCancel, onOpe
         <label className="fld"><span>ZIP</span><input inputMode="numeric" value={f.address.zip} onChange={(e) => set({ address: { ...f.address, zip: e.target.value } })} /></label>
       </div>
       <LeadArea zip={f.address.zip} city={f.address.city} state={f.address.state} services={f.services} compact />
-      {!existing && <p className="crm-script call-say"><span className="call-say-l">Say</span>"And what project are you thinking about for your home?"</p>}
+      {!existing && !script && <p className="crm-script call-say"><span className="call-say-l">Say</span>"And what project are you thinking about for your home?"</p>}
+      {script && <AskLine k="services">"{tt("And what project are you thinking about for your home?")}"</AskLine>}
       <div className="fld"><span>Interested in</span>
         <div className="chips">
           {APPT_SERVICES.map((sv) => (
@@ -31861,18 +31897,32 @@ function LeadForm({ role, owners = [], existing = null, onSaved, onCancel, onOpe
           ))}
         </div>
       </div>
+      {script && <AskLine k="source">"{tt("How did you hear about us?")}"</AskLine>}
+      {script && (
+        <label className="fld"><span>Source</span>
+          <select value={f.source} onChange={(e) => set({ source: e.target.value })}>
+            <option value="">{tt("Contact center")}</option>
+            {LEAD_SOURCES.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+          </select>
+        </label>
+      )}
+      {script && <AskLine k="notes">"{tt("Is there anything else about the project you'd like us to know?")}"</AskLine>}
+      {script && <label className="fld"><span>Notes</span><textarea rows={3} value={f.notes} onChange={(e) => set({ notes: e.target.value })} /></label>}
+      {script && <p className="call-agent-only" data-agent-only>{tt("For you, not them:")}</p>}
       <div className="fld-row">
         <label className="fld"><span>Stage</span>
           <select data-lead-stage-pick value={f.stage} disabled={stageLocked} onChange={(e) => set({ stage: e.target.value })}>
             {(stageLocked ? LEAD_STAGES.filter((x) => x.id === existing.stage) : stages).map((x) => <option key={x.id} value={x.id}>{x.term} — {x.means}</option>)}
           </select>
         </label>
+        {!script && (
         <label className="fld"><span>Source</span>
           <select value={f.source} onChange={(e) => set({ source: e.target.value })}>
             <option value="">{role === "callcenter" ? "Contact center" : "Office"}</option>
             {LEAD_SOURCES.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
           </select>
         </label>
+        )}
       </div>
       {!sales && <p className="note">Opportunity is set by booking them an appointment. Customer and former customer are the office's to set.</p>}
       {office && (
@@ -31883,7 +31933,10 @@ function LeadForm({ role, owners = [], existing = null, onSaved, onCancel, onOpe
           </select>
         </label>
       )}
-      <label className="fld"><span>Notes</span><textarea rows={3} value={f.notes} onChange={(e) => set({ notes: e.target.value })} /></label>
+      {!script && <label className="fld"><span>Notes</span><textarea rows={3} value={f.notes} onChange={(e) => set({ notes: e.target.value })} /></label>}
+      {script && onSaveAndBook && <AskLine k="book">"{f.firstName.trim()
+        ? tt("{name}, would you like to set up a free estimate? I can book that for you now.", { name: f.firstName.trim() })
+        : tt("Would you like to set up a free estimate? I can book that for you now.")}"</AskLine>}
       {err && (
         <p className="form-err" role="alert">{leadRefusalText(err)}
           {err?.body?.error === "lead_exists" && err.body.leadId && onOpenExisting && (
@@ -59929,6 +59982,13 @@ button.job-insp:hover{border-color:#2f5577}
 .crm-hello{margin-bottom:22px}
 .call-say{display:flex;gap:10px;align-items:flex-start;margin:0 0 14px;padding:12px 14px;border-left:3px solid var(--brand);
   background:var(--paper);border-radius:8px;font-size:15px;line-height:1.45}
+.call-greet{margin:0 0 16px;padding-bottom:14px;border-bottom:1px solid var(--line)}
+.call-dir{display:inline-flex;border:1px solid var(--line);border-radius:3px;overflow:hidden;margin:0 0 10px}
+.call-dir button{border:0;background:var(--card);padding:8px 14px;font:600 13px Inter,sans-serif;color:var(--ink-soft);cursor:pointer}
+.call-dir button.on{background:var(--ink);color:var(--card)}
+.call-ask{margin:14px 0 6px;font-size:14.5px}
+.call-agent-only{margin:18px 0 4px;padding-top:12px;border-top:1px solid var(--line);font-size:12px;font-weight:700;
+  text-transform:uppercase;letter-spacing:.06em;color:var(--ink-soft)}
 .call-say-l{flex:none;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--brand);padding-top:3px}
 .call-wrap-head{display:flex;gap:12px;align-items:flex-start;color:var(--brand)}
 .call-wrap-head .form-title{color:var(--ink);margin:0}

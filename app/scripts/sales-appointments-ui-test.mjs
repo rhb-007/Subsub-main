@@ -226,6 +226,29 @@ try {
     t.ck("and lists the leads with no estimate booked, ready to book", toCall.join() === "ld_ivy", toCall.join());
     const head2 = await page.evaluate(() => [...document.querySelectorAll(".appt-view > .dash-hello .dash-cta button")].map((b) => b.innerText.trim()));
     t.ck("its one button is New Call Lead", head2.join() === "New Call Lead" && !(await page.$("[data-caller-new-lead]")), head2.join(" | "));
+    // New Call Lead opens the lead form as a script: the greeting first,
+    // then a question above each box, in the order the call goes.
+    await click(page, "[data-new-call-lead]");
+    await wait(400);
+    const sc = await page.evaluate(() => {
+      const f = document.querySelector("[data-lead-form]");
+      if (!f) return null;
+      const greet = f.querySelector("[data-greeting]"), first = f.querySelector("input");
+      return { title: f.querySelector(".form-title")?.textContent.trim(), appt: !!document.querySelector('[data-appt-start="choose"]'),
+        greeting: greet?.textContent || "", greetFirst: !!greet && !!first && greet.getBoundingClientRect().top < first.getBoundingClientRect().top,
+        asks: [...f.querySelectorAll("[data-ask]")].map((x) => x.dataset.ask),
+        bookMain: !!f.querySelector("[data-save-lead-book].btn-solid") };
+    });
+    t.ck("New Call Lead opens Add a lead, not the appointment window", sc?.title === "Add a lead" && !sc.appt, JSON.stringify(sc));
+    t.ck("it opens on the greeting, above the first box", !!sc?.greetFirst && /Thanks for calling Outerhome, this is Cara/.test(sc.greeting), JSON.stringify(sc));
+    t.ck("every box has the question to ask, in call order",
+      (sc?.asks || []).join() === "name,phone,email,address,services,source,notes,book", JSON.stringify(sc?.asks));
+    t.ck("and it ends on booking the estimate", !!sc?.bookMain);
+    await click(page, '[data-call-dir="outbound"]');
+    await wait(100);
+    t.ck("an outbound call greets differently", /You asked about a free estimate/.test(await page.evaluate(() => document.querySelector("[data-greeting]")?.textContent || "")));
+    await page.evaluate(() => document.querySelector(".modal-backdrop")?.click());
+    await wait(300);
     // 112. The greeting and the steps card below it are spaced apart.
     const gap = await page.evaluate(() => { const h = document.querySelector("[data-crm-hello]"), c = document.querySelector("[data-caller-start]");
       return h && c ? Math.round(c.getBoundingClientRect().top - h.getBoundingClientRect().bottom) : null; });
@@ -268,7 +291,7 @@ try {
     await page.evaluate(() => [...document.querySelectorAll(".add-menu:not(.user-menu) button")].find((b) => b.innerText.trim() === "Lead")?.click());
     await wait(400);
     t.ck("Lead opens the lead form", !!(await page.$("[data-lead-form]")));
-    t.ck("and the lead form tells them what to say", /pleasure of speaking/.test(await page.evaluate(() => document.querySelector("[data-lead-say]")?.innerText || "")));
+    t.ck("and the lead form tells them what to say", /pleasure of speaking/.test(await page.evaluate(() => document.querySelector('[data-ask="name"]')?.innerText || "")));
     t.ck("with Add and book an appointment on it", !!(await page.$("[data-save-lead-book]")));
     await page.evaluate(() => {
       const set = (lab, val) => { const l = [...document.querySelectorAll(".lead-form label.fld")].find((x) => (x.querySelector("span")?.textContent || "").trim() === lab);

@@ -18185,6 +18185,26 @@ refactor.
     with your company on it.
   `test:referral` (85) was moved to the new rule.
 
+- **NEW CALL LEAD OPENS ADD A LEAD, AS A SCRIPT: THE GREETING FIRST, THEN THE
+  QUESTION ABOVE EVERY BOX.** Asked for as a new call lead prompting *"an add
+  a lead modal not an appointment modal"*, starting *"with an intro and
+  greeting to Outerhome"*, and every field carrying the agent's question
+  *"so it's very clear what's being asked of the homeowner and the agent can
+  simply type as they ask"*.
+  - **The button opens `LeadForm`** with booking as its main button, so the
+    call still ends on the estimate (*Add and book an appointment* opens the
+    call script seeded with them). Appointment in the Add menu still opens the
+    appointment window.
+  - **For a contact center seat adding somebody new, the form is a script**
+    (`script` in `LeadForm`): *They called us / We're calling them* and the
+    greeting from `callSay("call")`, so the words match the booking script's.
+    Then an `AskLine` above each box in call order: name, phone, email, the
+    home's address, the project, how they heard of us, anything else, and
+    finally the offer to book. Stage sits last under *For you, not them*,
+    because it is never asked. The office's form is unchanged.
+  `test:salesapptui` (126) reads the title, that the greeting is above the
+  first box, and the order of the questions.
+
 ## Working here
 
 - The app is `app/` (Vite + React, one large `App.tsx`), the API is
