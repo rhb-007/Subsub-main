@@ -60074,19 +60074,19 @@ const SKIN_CSS = `
   --mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,monospace}
 .ss-root{font-family:var(--ui);letter-spacing:-.005em}
 .ss-header{background:var(--card);border-bottom:1px solid var(--ink);padding:12px 24px}
-.brand-name{font-family:var(--ui);font-weight:700;letter-spacing:-.03em;text-transform:uppercase;font-size:16px}
+.brand-name{font-family:var(--ui);font-weight:700;letter-spacing:-.03em;font-size:17px}
 .brand-home{border-radius:2px}
 .tabs{background:none;padding:0;border-radius:0;gap:0;border-bottom:1px solid var(--line)}
-.tabs button{border-radius:0;padding:10px 14px;font-family:var(--mono);font-size:11.5px;font-weight:600;
-  text-transform:uppercase;letter-spacing:.08em;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs button{border-radius:0;padding:10px 14px;font-family:var(--mono);font-size:16.9px;font-weight:600;
+  font-variant-caps:all-small-caps;letter-spacing:.05em;border-bottom:2px solid transparent;margin-bottom:-1px}
 .tabs button.on{background:none;box-shadow:none;color:var(--ink);border-bottom-color:var(--ink)}
-.tabs .count{border-radius:2px;font-family:var(--mono);font-size:10.5px}
+.tabs .count{border-radius:2px;font-family:var(--mono);font-size:12px}
 .ss-main{padding-top:28px}
-.btn-solid{background:var(--ink);color:var(--card);border-radius:2px;font-family:var(--mono);font-size:12px;
-  font-weight:600;text-transform:uppercase;letter-spacing:.08em;padding:11px 18px}
+.btn-solid{background:var(--ink);color:var(--card);border-radius:2px;font-family:var(--mono);font-size:17.6px;
+  font-weight:600;font-variant-caps:all-small-caps;letter-spacing:.05em;padding:11px 18px}
 .btn-solid:hover{background:#2a2e2c}
 .btn-ghost{border:1px solid var(--ink);background:transparent;border-radius:2px;font-family:var(--mono);
-  font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;padding:11px 16px}
+  font-size:15.6px;font-weight:600;font-variant-caps:all-small-caps;letter-spacing:.05em;padding:11px 16px}
 .btn-ghost:hover{background:var(--ink);color:var(--card)}
 .fld input,.fld select,.fld textarea{border-radius:2px;border-color:var(--line);background:#fff}
 .fld input:focus,.fld select:focus,.fld textarea:focus{outline:none;border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)}
@@ -60094,16 +60094,16 @@ const SKIN_CSS = `
 .card{border-radius:3px;box-shadow:none}
 .card:hover{border-color:var(--ink);transform:none}
 .portal-panel{border-radius:3px;box-shadow:none}
-.portal-panel h4{font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.12em;color:var(--ink-soft)}
+.portal-panel h4{font-family:var(--mono);font-size:12.5px;font-weight:600;letter-spacing:.12em;color:var(--ink-soft)}
 .crm-card{border-radius:3px}
-.crm-card h3{font:600 11px var(--mono);text-transform:uppercase;letter-spacing:.12em;color:var(--ink-soft)}
+.crm-card h3{font:600 16.2px var(--mono);font-variant-caps:all-small-caps;letter-spacing:.07em;color:var(--ink-soft)}
 .crm-kpis div{border-radius:2px;background:transparent;border:1px solid var(--line)}
-.crm-kpis dt{font:600 10.5px var(--mono);text-transform:uppercase;letter-spacing:.1em}
+.crm-kpis dt{font:600 15.6px var(--mono);font-variant-caps:all-small-caps;letter-spacing:.06em}
 .crm-kpis dd{font:600 26px var(--ui);letter-spacing:-.04em;font-variant-numeric:tabular-nums}
 .dash-card{border-radius:3px;box-shadow:none;border-left:2px solid var(--ink)}
 .dash-card:hover{border-color:var(--ink)}
 .dc-num{font-family:var(--ui);font-weight:600;font-size:32px;letter-spacing:-.05em;font-variant-numeric:tabular-nums}
-.dc-lab{font-family:var(--mono);font-size:10.5px;text-transform:uppercase;letter-spacing:.1em}
+.dc-lab{font-family:var(--mono);font-size:15.6px;font-variant-caps:all-small-caps;letter-spacing:.06em}
 .sched-hero{border-radius:3px;box-shadow:none}
 .gs-card{border-radius:3px}
 .job-card{border-radius:3px;box-shadow:none}
@@ -60111,28 +60111,38 @@ const SKIN_CSS = `
 .modal{border-radius:4px;box-shadow:0 0 0 1px var(--ink),0 30px 60px rgba(0,0,0,.28)}
 .dash-hello h2{font-family:var(--ui);font-size:30px;font-weight:600;letter-spacing:-.045em}
 .seg-tabs{background:none;border:0;border-bottom:1px solid var(--line);padding:0;border-radius:0;gap:0}
-.seg-tabs button{border-radius:0;font-family:var(--mono);font-size:11.5px;font-weight:600;text-transform:uppercase;
-  letter-spacing:.08em;border-bottom:2px solid transparent;margin-bottom:-1px;padding:10px 14px}
+.seg-tabs button{border-radius:0;font-family:var(--mono);font-size:16.9px;font-weight:600;font-variant-caps:all-small-caps;
+  letter-spacing:.05em;border-bottom:2px solid transparent;margin-bottom:-1px;padding:10px 14px}
 .seg-tabs button.on{background:none;box-shadow:none;border-bottom-color:var(--ink)}
-.tn-chip{border-radius:2px;font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase}
+.tn-chip{border-radius:2px;font-family:var(--mono);font-size:15.6px;letter-spacing:.06em;font-variant-caps:all-small-caps}
 .sec-count{border-radius:2px;font-family:var(--mono)}
 .pf-top{background:#0a0b0b;border-bottom:1px solid #2a2d2b}
-.pf-nav button{font-family:var(--mono);font-size:11.5px;text-transform:uppercase;letter-spacing:.08em;border-radius:0}
+.pf-nav button{font-family:var(--mono);font-size:16.9px;font-variant-caps:all-small-caps;letter-spacing:.05em;border-radius:0}
 .pf-root{font-family:var(--ui)}
-.empty{font-family:var(--mono);font-size:12px;text-transform:uppercase;letter-spacing:.08em}
+.empty{font-family:var(--mono);font-size:17.6px;font-variant-caps:all-small-caps;letter-spacing:.05em}
 
 /* The controls the token pass could not reach. */
-.add-btn{background:var(--ink);color:var(--card);font-family:var(--mono);font-size:12px;text-transform:uppercase;letter-spacing:.08em}
+.add-btn{background:var(--ink);color:var(--card);font-family:var(--mono);font-size:17.6px;font-variant-caps:all-small-caps;letter-spacing:.05em}
 .add-btn:hover{background:#2a2e2c}
 .user-btn{background:transparent}
-.btn-notify{font-family:var(--mono);font-size:11.5px;text-transform:uppercase;letter-spacing:.08em}
+.btn-notify{font-family:var(--mono);font-size:16.9px;font-variant-caps:all-small-caps;letter-spacing:.05em}
 .ws-switch{border-radius:0;padding:0;gap:0;background:transparent;border:1px solid var(--ink)}
-.ws-switch button{border-radius:0;font:600 11.5px var(--mono);text-transform:uppercase;letter-spacing:.1em;min-height:34px}
+.ws-switch button{border-radius:0;font:600 16.9px var(--mono);font-variant-caps:all-small-caps;letter-spacing:.06em;min-height:34px}
 .ws-switch button.on{background:var(--ink);color:var(--card)}
-.dash-sec h3{font-family:var(--mono);font-size:11.5px;font-weight:600;text-transform:uppercase;letter-spacing:.12em;color:var(--ink-soft)}
-.sh-all,.sh-link{font-family:var(--mono);font-size:11px;text-transform:uppercase;letter-spacing:.08em}
+.dash-sec h3{font-family:var(--mono);font-size:16.9px;font-weight:600;font-variant-caps:all-small-caps;letter-spacing:.07em;color:var(--ink-soft)}
+.sh-all,.sh-link{font-family:var(--mono);font-size:16.2px;font-variant-caps:all-small-caps;letter-spacing:.05em}
 .dash-row{box-shadow:none}
 .dash-row:hover{border-color:var(--ink)}
+
+/* The console's own surfaces. */
+.kpi{border-radius:3px;box-shadow:none}
+.kpi-v{font-family:var(--ui);font-weight:600;font-size:28px;letter-spacing:-.05em;font-variant-numeric:tabular-nums}
+.kpi-l{font-family:var(--mono);font-size:15.6px;font-variant-caps:all-small-caps;letter-spacing:.06em}
+.pf-dash-card h3{font-family:var(--mono);font-size:16.9px;font-weight:600;font-variant-caps:all-small-caps;letter-spacing:.07em;color:var(--ink-soft)}
+.pf-section-hd h3{font-family:var(--mono);letter-spacing:.14em}
+.pf-panel{box-shadow:none}
+.sh-head h3,.cpack-head h3{font-family:var(--mono);font-size:16.9px;font-weight:600;font-variant-caps:all-small-caps;letter-spacing:.07em;color:var(--ink-soft)}
+.pf-refresh{font-family:var(--mono);font-variant-caps:all-small-caps;letter-spacing:.05em;font-size:16.9px}
 `;
 const DARK_TOKENS = `:root[data-theme="dark"]{color-scheme:dark;--paper:#0a0b0b;--card:#121413;
   --ink:#eceeec;--ink-soft:#9aa29d;--line:#2a2e2c;--brand:#4fae80;--brand-dk:#6cc095;

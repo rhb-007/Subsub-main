@@ -208,6 +208,18 @@ try {
   t.ck("the console loaded past its sign-in", gotIn,
     await page.evaluate(() => document.body.innerText.slice(0, 160).replace(/\s+/g, " ")));
   if (!gotIn) throw new Error("console never opened");
+  // SHOTS=<dir> photographs the console for a design review; it changes nothing the suite checks.
+  if (process.env.SHOTS) {
+    await page.setViewport({ width: 1280, height: 1000 });
+    await wait(400);
+    await page.screenshot({ path: `${process.env.SHOTS}/7-console-dashboard.png`, fullPage: true });
+    await page.evaluate(() => [...document.querySelectorAll(".pf-nav button")].find((b) => /Accounts/.test(b.innerText))?.click());
+    await wait(800);
+    await page.screenshot({ path: `${process.env.SHOTS}/8-console-accounts.png` });
+    await page.evaluate(() => [...document.querySelectorAll(".pf-nav button")].find((b) => /Dashboard/.test(b.innerText))?.click());
+    await page.setViewport({ width: 1280, height: 1600 });
+    await wait(800);
+  }
   t.ck("the browser tab names the console screen", (await page.title()) === "Dashboard · Admin console · SubSub", await page.title());
 
   console.log("\n-- the dashboard is MTD, Total and Range, opening on MTD --");
