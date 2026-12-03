@@ -1550,4 +1550,5 @@ export default {
   "Checked against the state register, so a hiring contractor does not have to ask.": "Se verifica con el registro del estado, para que el contratista que le contrata no tenga que preguntar.",
   "Cleared what {list} shared with another market.": "Se quitó lo que {list} compartía con otro mercado.",
   "Cleared what {list} shared with other markets.": "Se quitó lo que {list} compartía con otros mercados.",
+  "Contact center": "Centro de contacto",
 };

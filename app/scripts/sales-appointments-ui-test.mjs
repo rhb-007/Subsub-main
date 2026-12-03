@@ -225,7 +225,7 @@ try {
     const toCall = await page.$$eval("[data-call-lead]", (xs) => xs.map((x) => x.dataset.callLead));
     t.ck("and lists the leads with no estimate booked, ready to book", toCall.join() === "ld_ivy", toCall.join());
     const head2 = await page.evaluate(() => [...document.querySelectorAll(".appt-view > .dash-hello .dash-cta button")].map((b) => b.innerText.trim()));
-    t.ck("its one button is New appointment", head2.join() === "New appointment" && !(await page.$("[data-caller-new-lead]")), head2.join(" | "));
+    t.ck("its one button is New Call Lead", head2.join() === "New Call Lead" && !(await page.$("[data-caller-new-lead]")), head2.join(" | "));
     // 112. The greeting and the steps card below it are spaced apart.
     const gap = await page.evaluate(() => { const h = document.querySelector("[data-crm-hello]"), c = document.querySelector("[data-caller-start]");
       return h && c ? Math.round(c.getBoundingClientRect().top - h.getBoundingClientRect().bottom) : null; });
@@ -242,17 +242,29 @@ try {
     await wait(150);
     t.ck("Custom asks for dates", !!(await page.$("[data-rank-from]")) && !!(await page.$("[data-rank-to]")));
     await click(page, '[data-rank-win="day"]');
-    // 112. The Add menu offers Lead, Prospect and Opportunity.
+    // The header says which side of the office this seat is on.
+    t.ck("the header says Contact center", (await page.evaluate(() => document.querySelector("[data-cc-label]")?.textContent.trim())) === "Contact center");
+    // What their bookings became: pipeline, closed revenue, and the rate.
+    const cm = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll("[data-cm]")].map((x) => [x.dataset.cm, x.innerText.trim()])));
+    t.ck("the revenue card shows pipeline, closed revenue and appointment-to-sale",
+      cm.pipeline !== undefined && cm.sold !== undefined && cm.rate !== undefined, JSON.stringify(cm));
+    // The Add menu offers Lead, Prospect and Appointment.
     await page.evaluate(() => [...document.querySelectorAll(".add-btn")].find((b) => /Add/.test(b.innerText))?.click());
     await wait(200);
     const items = await page.evaluate(() => [...document.querySelectorAll(".add-menu:not(.user-menu) button")].map((b) => b.innerText.trim()));
-    t.ck("the Add menu is Lead, Prospect and Opportunity", items.join() === "Lead,Prospect,Opportunity", items.join());
-    await page.evaluate(() => [...document.querySelectorAll(".add-menu:not(.user-menu) button")].find((b) => b.innerText.trim() === "Opportunity")?.click());
+    t.ck("the Add menu is Lead, Prospect and Appointment", items.join() === "Lead,Prospect,Appointment", items.join());
+    await page.evaluate(() => [...document.querySelectorAll(".add-menu:not(.user-menu) button")].find((b) => b.innerText.trim() === "Appointment")?.click());
     await wait(400);
-    t.ck("Opportunity opens Add an opportunity", /Add an opportunity/.test(await page.evaluate(() => document.querySelector("[data-lead-form] .form-title")?.innerText || "")));
+    t.ck("Appointment opens New appointment, asking who it is for", !!(await page.$('[data-appt-start="choose"]')));
+    await page.evaluate(() => document.querySelector(".modal-backdrop")?.click());
+    await wait(300);
+    await page.evaluate(() => [...document.querySelectorAll(".add-btn")].find((b) => /Add/.test(b.innerText))?.click());
+    await wait(200);
+    await page.evaluate(() => [...document.querySelectorAll(".add-menu:not(.user-menu) button")].find((b) => b.innerText.trim() === "Lead")?.click());
+    await wait(400);
+    t.ck("Lead opens the lead form", !!(await page.$("[data-lead-form]")));
     t.ck("and the lead form tells them what to say", /pleasure of speaking/.test(await page.evaluate(() => document.querySelector("[data-lead-say]")?.innerText || "")));
-    t.ck("which opens the lead form with Add and book as the main button", !!(await page.$("[data-save-lead-book].btn-solid"))
-      && !!(await page.$("[data-save-lead].btn-ghost")));
+    t.ck("with Add and book an appointment on it", !!(await page.$("[data-save-lead-book]")));
     await page.evaluate(() => {
       const set = (lab, val) => { const l = [...document.querySelectorAll(".lead-form label.fld")].find((x) => (x.querySelector("span")?.textContent || "").trim() === lab);
         const el = l?.querySelector("input"); if (!el) return;

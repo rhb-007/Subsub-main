@@ -161,7 +161,23 @@ export function callerDashboard({ leads = [], appointments = [], meId = null, to
   const toCall = leads.filter((l) => (l.stage === "lead" || l.stage === "prospect") && !hasOpen(l))
     .sort((a, b) => String(a.updatedAt || a.createdAt || "").localeCompare(String(b.updatedAt || b.createdAt || "")));
   const reached = myLeads.filter((l) => ["opportunity", "customer", "former"].includes(l.stage)).length;
+  // What the appointments this seat booked turned into. Pipeline is the open
+  // ones' deal amounts; closed revenue is what sold. The rate is sold over the
+  // visits with an outcome (sold, not sold, no show): an appointment still
+  // open has not converted or failed to, and a canceled one never happened.
+  const amt = (a) => (a.deal && Number.isFinite(a.deal.amountCents) ? a.deal.amountCents : 0);
+  const myOpen = myAppts.filter((a) => STATUSES[a.status]?.open);
+  const mySold = myAppts.filter((a) => a.status === "sold");
+  const decided = myAppts.filter((a) => ["sold", "lost", "no_show"].includes(a.status)).length;
   return {
+    pipelineCents: myOpen.reduce((n, a) => n + amt(a), 0),
+    openCount: myOpen.length,
+    unpriced: myOpen.filter((a) => !amt(a)).length,
+    soldCents: mySold.reduce((n, a) => n + amt(a), 0),
+    soldCount: mySold.length,
+    soldUnpriced: mySold.filter((a) => !amt(a)).length,
+    decided,
+    closeRate: decided ? Math.round((mySold.length / decided) * 100) : null,
     leadsToday: myLeads.filter((l) => day(l.createdAt) === today).length,
     leadsMonth: myLeads.filter((l) => day(l.createdAt).slice(0, 7) === month).length,
     bookedToday: myAppts.filter((a) => day(a.createdAt) === today).length,

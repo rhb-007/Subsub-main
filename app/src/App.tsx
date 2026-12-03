@@ -4704,7 +4704,7 @@ export default function SubSub() {
   });
   const crmAimed = useRef(false);
   useEffect(() => {
-    if (!crmAsk || crmAsk.newLead || crmAimed.current || !loggedIn || !can("appointments")) return;
+    if (!crmAsk || crmAsk.newLead || crmAsk.newAppt || crmAimed.current || !loggedIn || !can("appointments")) return;
     if (hydratedFor !== currentAccountId) return;
     crmAimed.current = true;
     window.history.replaceState(null, "", window.location.pathname);
@@ -6949,6 +6949,10 @@ export default function SubSub() {
                   menu now, for the moment somebody needs to copy it. */}
               <span className="brand-txt">
                 <span className="brand-name">{brand.name}</span>
+                {/* A contact center seat books for the office from the
+                    office's own screen, so the header says which side of it
+                    they are on. */}
+                {role === "callcenter" && <span className="brand-ws" data-cc-label>{tt("Contact center")}</span>}
               </span>
             </button>
           </h1>
@@ -6970,8 +6974,16 @@ export default function SubSub() {
                   // 112. A contact center seat adds an opportunity by booking
                   // it: the form opens with booking as its main button.
                   if (!SALES_ROLES.includes(role) && !CALLCENTER_STAGES.includes(st.id) && st.id !== "opportunity") continue;
+                  // A contact center seat's third entry is the appointment
+                  // itself: booking is what makes somebody an opportunity.
+                  if (role === "callcenter" && st.id === "opportunity") continue;
                   actions.push([`crm-${st.id}`, st.term, `New ${st.term.toLowerCase()}`, UserPlus, () => {
                     setCrmAsk({ newLead: st.id, n: Date.now() }); setTab("appointments");
+                  }]);
+                }
+                if (role === "callcenter") {
+                  actions.push(["crm-appt", "Appointment", "New appointment", PhoneCall, () => {
+                    setCrmAsk({ newAppt: true, n: Date.now() }); setTab("appointments");
                   }]);
                 }
               } else if (role === "owner") {
@@ -30970,6 +30982,7 @@ function AppointmentsView({ role, meId = null, ask = null, onAskUsed, onConvert,
   }, [leads]);
   // 111. The CRM's Add menu: a lead at the stage picked, whatever the page.
   useEffect(() => {
+    if (ask?.newAppt) { setApptStart({}); onAskUsed?.(); return; }
     if (!ask?.newLead) return;
     setLeadForm({ stage: ask.newLead, book: ask.newLead === "opportunity" });
     onAskUsed?.();
@@ -30977,7 +30990,7 @@ function AppointmentsView({ role, meId = null, ask = null, onAskUsed, onConvert,
   }, [ask]);
   // Opened from an email: the appointment it named, once the list is here.
   useEffect(() => {
-    if (!ask || ask.newLead || !data) return;
+    if (!ask || ask.newLead || ask.newAppt || !data) return;
     if (ask.appointment && list.some((a) => a.id === ask.appointment)) { setPane("appointments"); setOpen(ask.appointment); }
     if (ask.pane === "followups") setPane("followups");
     if (ask.lead) {
@@ -31029,7 +31042,7 @@ function AppointmentsView({ role, meId = null, ask = null, onAskUsed, onConvert,
       {pane === "dashboard" ? (caller
         // 112. One button for the contact center: the call is booking an
         // estimate, and the script adds the lead as it goes.
-        ? <button className="btn-solid" data-new-appt onClick={() => setApptStart({})}><PhoneCall size={16} /> New appointment</button>
+        ? <button className="btn-solid" data-new-appt onClick={() => setApptStart({})}><PhoneCall size={16} /> New Call Lead</button>
         : <button className="btn-solid" data-new-lead onClick={() => setLeadForm("new")}><UserPlus size={16} /> New lead</button>)
         : pane === "inbox" ? <button className="btn-solid" data-new-message onClick={() => setCompose(true)}><Send size={16} /> New message</button>
         : pane === "leads" ? <button className="btn-solid" data-new-lead onClick={() => setLeadForm("new")}><UserPlus size={16} /> Add a lead</button>
@@ -31595,9 +31608,24 @@ function CallerDashboard({ leads, appointments, followUps, meId, leadsReady, onN
           <li><b>2</b><span><strong>Book the estimate</strong>A day, a time and an estimator. They're added to your leads as you go.</span></li>
           <li><b>3</b><span><strong>Wrap up the call</strong>Confirm the time, the email and the follow-up, then say goodbye.</span></li>
         </ol>
-        {!leadsReady && <p className="note">Leads aren't available yet. Bookings still go through with New appointment above.</p>}
+        {!leadsReady && <p className="note">Leads aren't available yet. Bookings still go through with New Call Lead above.</p>}
       </section>
       <CallerRank appointments={appointments} meId={meId} today={today} />
+      {/* WHAT THEIR BOOKINGS BECAME. A contact center is counted in
+          appointments, and an appointment is only worth what it turns into:
+          the open ones they booked, priced, and what actually sold. */}
+      <section className="crm-card caller-money" data-caller-money>
+        <h3>Revenue you've helped generate</h3>
+        <dl className="caller-money-kpis">
+          <div><dt>Pipeline</dt><dd data-cm="pipeline">{formatCents(d.pipelineCents)}</dd>
+            <span className="note">{d.openCount === 1 ? "1 open appointment you booked" : `${d.openCount} open appointments you booked`}
+              {d.unpriced > 0 ? ` · ${d.unpriced} not priced yet` : ""}</span></div>
+          <div><dt>Closed revenue</dt><dd data-cm="sold">{formatCents(d.soldCents)}</dd>
+            <span className="note">{d.soldCount === 1 ? "1 sale" : `${d.soldCount} sales`}{d.soldUnpriced > 0 ? ` · ${d.soldUnpriced} with no amount` : ""}</span></div>
+          <div><dt>Appointment to sale</dt><dd data-cm="rate">{d.closeRate == null ? "–" : `${d.closeRate}%`}</dd>
+            <span className="note">{d.decided ? `${d.soldCount} of ${d.decided} that have an outcome` : "No outcomes yet"}</span></div>
+        </dl>
+      </section>
       <dl className="crm-kpis caller-kpis" data-caller-kpis>
         <div><dt>Leads added today</dt><dd data-ck="leadsToday">{d.leadsToday}</dd></div>
         <div><dt>Booked today</dt><dd data-ck="bookedToday">{d.bookedToday}</dd></div>
@@ -55867,6 +55895,15 @@ a.meas-dl{text-decoration:none}
 .brand-initials{display:grid;place-items:center;background:var(--brand);color:#fff;border-radius:8px;
   font-size:12px;font-weight:800;padding:0 8px;letter-spacing:.02em}
 .brand-txt{display:flex;flex-direction:column;min-width:0}
+.caller-money{margin-bottom:22px}
+.caller-money-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:10px 0 0}
+.caller-money-kpis > div{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:12px 14px;
+  display:flex;flex-direction:column;gap:4px}
+.caller-money-kpis dt{font-size:12px;font-weight:600;color:var(--ink-soft)}
+.caller-money-kpis dd{margin:0;font-size:24px;font-weight:800;font-variant-numeric:tabular-nums}
+.brand-ws{margin-top:2px;align-self:flex-start;font-size:10.5px;font-weight:700;letter-spacing:.06em;
+  text-transform:uppercase;color:var(--brand-ink,var(--brand));background:var(--brand-soft,rgba(31,122,77,.1));
+  border-radius:999px;padding:2px 8px;white-space:nowrap}
 .brand-name{font-size:17px;font-weight:700;letter-spacing:-.02em;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .brand-url{margin-top:1px;font-size:11.5px;font-weight:400;color:var(--ink-soft);

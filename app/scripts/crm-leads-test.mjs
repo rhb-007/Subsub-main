@@ -129,6 +129,20 @@ try {
       ck("its book rate is of its own leads", d.bookRate === 33, String(d.bookRate));
       ck("the week ahead is what it booked", d.upcoming.map((a) => a.id).join() === "x");
       ck("a rate over nothing is not 0%, for the call center too", callerDashboard({ today, meId: "me" }).bookRate === null);
+      // What the appointments this seat booked turned into.
+      const m = callerDashboard({ today, meId: "me", appointments: [
+        { id: "o1", createdBy: "me", status: "scheduled", createdAt: today, deal: { amountCents: 1200000 } },
+        { id: "o2", createdBy: "me", status: "sat", createdAt: today, deal: null },
+        { id: "s1", createdBy: "me", status: "sold", createdAt: today, deal: { amountCents: 2200000 } },
+        { id: "l1", createdBy: "me", status: "lost", createdAt: today, deal: { amountCents: 900000 } },
+        { id: "n1", createdBy: "me", status: "no_show", createdAt: today },
+        { id: "c1", createdBy: "me", status: "cancelled", createdAt: today, deal: { amountCents: 5000000 } },
+        { id: "x1", createdBy: "other", status: "sold", createdAt: today, deal: { amountCents: 7000000 } },
+      ] });
+      ck("pipeline is the open appointments this seat booked, priced", m.pipelineCents === 1200000 && m.openCount === 2 && m.unpriced === 1, JSON.stringify(m));
+      ck("closed revenue is what they booked that sold, and nobody else's", m.soldCents === 2200000 && m.soldCount === 1, JSON.stringify(m));
+      ck("appointment to sale is sold over the visits with an outcome", m.decided === 3 && m.closeRate === 33, JSON.stringify(m));
+      ck("and with no outcomes it is not 0%", callerDashboard({ today, meId: "me" }).closeRate === null);
     }
   }
 

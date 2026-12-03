@@ -18142,6 +18142,27 @@ refactor.
   been red since the mailbox change, over 80 strings with no Spanish; they are
   translated now.
 
+- **A CONTACT CENTER SEAT SAYS SO IN THE HEADER, ADDS A LEAD, A PROSPECT OR
+  AN APPOINTMENT, AND SEES WHAT ITS BOOKINGS TURNED INTO.** Asked for in four
+  points.
+  - **A *Contact center* tag under the account's name** in the header
+    (`brand-ws`), for that role only, because the seat works on the office's
+    own screens.
+  - **The Add menu is Lead, Prospect, Appointment.** Opportunity came off it
+    for this seat; Appointment opens the same *New appointment* window as the
+    button (`crmAsk.newAppt`), which asks whether it is somebody in the leads
+    or a new homeowner, and booking is what makes them an opportunity. The
+    office's menu is unchanged.
+  - **The dashboard's button reads *New Call Lead*.** It still opens that
+    window.
+  - **A *Revenue you've helped generate* card**, read off the appointments this
+    seat booked (`callerDashboard`): the open ones' deal amounts (unpriced ones
+    counted and said), what sold, and appointment to sale as sold over the
+    visits with an outcome (sold, not sold, no show). A canceled one never
+    happened and an open one has not decided, so neither is in the rate.
+    `test:crmleads` pins the arithmetic, including somebody else's sale
+    staying out.
+
 ## Working here
 
 - The app is `app/` (Vite + React, one large `App.tsx`), the API is
