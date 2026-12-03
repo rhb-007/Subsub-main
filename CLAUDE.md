@@ -18121,6 +18121,27 @@ refactor.
   tab. A property manager's card is unchanged. `test:subsetup` (16); dropping
   the Passport steps fails six.
 
+- **A CONTRACTOR SEAT'S DASHBOARD GETS THE SAME "GET SET UP" CARD AND
+  COMPLIANCE PACK CARD AS A SUBCONTRACTOR'S OWN ACCOUNT.** Asked for as *"we
+  need them to do the same things whenever they are on a seat in the
+  contractor account or they have their own account"*. The seat's dashboard
+  (for example Pacific on Sound's account) had only the amber *Action needed*
+  bar, and no way at all to type a license number.
+  - **`GET /api/my-company` takes a contractor seat**, through `seatCompany`,
+    which already answers that seat's own company. PATCH stays admin and pm.
+  - **The portal's dashboard draws `GettingStarted kind="subcontractor"` and
+    `CompliancePack`** over that record (`seatSetup`, a contractor seat only),
+    the same components and the same steps. Trades go to Job settings,
+    documents to the portal's Compliance pack, crews and the Passport to
+    their panes. The dismiss key is per company (`seat_<companyId>`).
+  - **The license and UBI are `SeatLicenseForm`**, opened by the step and the
+    pack card's Add, because a seat has no Account -> Company. It saves through
+    `PATCH /api/subs/:companyId` (a contractor may write its own company there),
+    is awaited, and re-reads the company.
+  `test:seatsetup` (10); turning `seatSetup` off fails eight. `test:i18n` had
+  been red since the mailbox change, over 80 strings with no Spanish; they are
+  translated now.
+
 ## Working here
 
 - The app is `app/` (Vite + React, one large `App.tsx`), the API is

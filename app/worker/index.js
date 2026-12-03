@@ -6017,7 +6017,7 @@ const myCompanyToJs = (co) => ({
   licenseCheck: checkView(parseJson(co.license_check, null), co.license || null),
 });
 
-app.get("/api/my-company", requireRole("admin", "pm"), async (c) => {
+app.get("/api/my-company", requireRole("admin", "pm", "contractor"), async (c) => {
   const companyId = await seatCompany(c);
   if (!companyId) {
     const why = await noCompanyReason(c);

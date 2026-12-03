@@ -9172,6 +9172,11 @@ export default function SubSub() {
             onSetCaps={(caps) => patchSub(mySub.id, { caps })}
             onUploadDoc={(k, fn) => uploadSubDoc(mySub.id, k, fn)}
             onDeleteDoc={(k) => deleteSubDoc(mySub.id, k)}
+            seatSetup={!!mySub && can("portal")}
+            onSaveSeatLicense={async (v) => {
+              await api.patchSub(mySub.id, v);
+              patchCompany(mySub.id, v);
+            }}
             onRespond={(jobId, trade, status, ctx) => (ctx?.elsewhere
               ? respondAway(ctx.a.id, status) : respondTrade(jobId, trade, status))} now={now}
             actAway />
@@ -40503,8 +40508,26 @@ function ContractorPortal({ weather = null, sub, jobs, pane, mine, elsewhere = [
   quotes = [], onAnswerQuote, brand, me, orders, now,
   connectRequests = [], onRespondConnect, onReloadConnects, serviceCalls, onConfirmCall, changeOrders, onRespondCO, onVoidCO, onRequestChange, onOrderUniform, onGoDocs, onViewWO, onToggleCrewDay, onToggleCrewAvailable, onSetAutoSchedule, onSetWarranty, onSetCategories, onSetCaps, onUploadDoc, onDeleteDoc, onRespond, onSetCrews, onSetCoverage, crewSaveErr = "",
   overflowStanding, overflowOffers = [], onSetOverflowOptIn, onRespondOverflow,
-  onAnswerVisit, onProposeVisit, onSuggestSpan = null, onGoPane, aimAuto = null, actAway = false }) {
+  onAnswerVisit, onProposeVisit, onSuggestSpan = null, onGoPane, aimAuto = null, actAway = false,
+  seatSetup = false, onSaveSeatLicense = null }) {
   const [sub2, setSub2] = useState("trades");
+  // THE SAME SET-UP CARD AND PACK CARD A SUBCONTRACTOR'S OWN ACCOUNT HAS.
+  // Asked for as "we need them to do the same things whenever they are on a
+  // seat in the contractor account or they have their own account". The
+  // company row is theirs either way, so it is read through the same
+  // /api/my-company the own account reads -- one shape, one checklist -- and
+  // only for a contractor seat (`seatSetup`): the account's own team gets
+  // both on its own Dashboard already.
+  const [seatCo, setSeatCo] = useState(null);
+  const [licOpen, setLicOpen] = useState(false);
+  const reloadSeatCo = useCallback(async () => {
+    try { setSeatCo(await api.myCompany()); }
+    catch (e) { console.warn("[seat my-company] not read:", e?.body?.error || e?.message || e); }
+  }, []);
+  useEffect(() => {
+    if (!seatSetup || pane !== "dashboard") return;
+    reloadSeatCo();
+  }, [seatSetup, pane, sub.id, reloadSeatCo]);
   // Arriving from the auto-schedule request email: open Availability and ring
   // the switch. Keyed on a counter so asking twice lands twice.
   const autoRef = useRef(null);
@@ -40762,6 +40785,28 @@ function ContractorPortal({ weather = null, sub, jobs, pane, mine, elsewhere = [
               the schedule rather than in the paperwork. Renders nothing at all
               when nobody has asked for one. */}
           <MyWaivers myName={me?.name || ""} />
+
+          {seatSetup && seatCo && (
+            <div className="dash-top seat-setup">
+              <GettingStarted accountId={`seat_${seatCo.companyId}`} trades={sub.categories || []}
+                subs={[]} jobs={[]} subLimit={Infinity}
+                onGoAccount={() => onGoPane && onGoPane("settings")}
+                onInvite={null} onAddSub={null} onNewJob={null} onGoContractors={null}
+                hireable myCompany={seatCo} kind="subcontractor"
+                onGoCompany={() => setLicOpen(true)} onGoDocs={onGoDocs}
+                onGoCrews={onGoPane ? () => onGoPane("crews") : null}
+                onGoPassport={onGoPane ? () => onGoPane("passport") : null} />
+              <CompliancePack company={seatCo} onManage={onGoDocs}
+                onAddField={() => setLicOpen(true)} onReload={reloadSeatCo} />
+            </div>
+          )}
+          {licOpen && seatCo && (
+            <Modal onClose={() => setLicOpen(false)}>
+              <SeatLicenseForm company={seatCo}
+                onSave={async (v) => { await onSaveSeatLicense(v); await reloadSeatCo(); setLicOpen(false); }}
+                onCancel={() => setLicOpen(false)} />
+            </Modal>
+          )}
 
           <div className="dash-grid">
             <div className="dash-card accent">
@@ -45457,6 +45502,41 @@ function QuoteAskCard({ items, onAnswer }) {
 // never added. The licence and the UBI sit alongside the four documents
 // because they are asked for in the same breath, even though they are columns
 // rather than files.
+// The license and UBI for a contractor seat. The own account types these on
+// Account -> Company; a contractor seat has no Account -> Company, so the
+// checklist's Add and the pack card's Add open this instead, and it saves
+// through the roster route the seat already writes its crews through.
+function SeatLicenseForm({ company, onSave, onCancel }) {
+  const [license, setLicense] = useState(company.license || "");
+  const [ubi, setUbi] = useState(company.ubi || "");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const wa = company.state === "WA";
+  const st = company.state ? (stateName(company.state) || company.state) : "";
+  const save = async () => {
+    setBusy(true); setErr("");
+    try { await onSave({ license: license.trim(), ...(wa ? { ubi: ubi.trim() } : {}) }); }
+    catch (e) { setErr(e?.body?.error === "forbidden" ? tt("This seat can't change that record.") : tt("That didn't save. Try again in a moment.")); setBusy(false); }
+  };
+  return (
+    <div className="seat-lic">
+      <h3>{st ? tt("Your {state} contractor license", { state: st }) : tt("Your contractor license")}</h3>
+      <label className="fld"><span>{tt("License number")}</span>
+        <input value={license} onChange={(e) => setLicense(e.target.value)} autoFocus /></label>
+      {wa && (
+        <label className="fld"><span>{tt("UBI")}</span>
+          <input value={ubi} onChange={(e) => setUbi(e.target.value)} /></label>
+      )}
+      <p className="fld-note">{tt("Checked against the state register, so a hiring contractor does not have to ask.")}</p>
+      {err && <p className="form-err">{err}</p>}
+      <div className="form-actions">
+        <button className="btn-ghost" onClick={onCancel} disabled={busy}>{tt("Cancel")}</button>
+        <button className="btn-solid" onClick={save} disabled={busy}>{busy ? tt("Saving…") : tt("Save")}</button>
+      </div>
+    </div>
+  );
+}
+
 function CompliancePack({ company, onManage, onAddField, onReload }) {
   const docs = company.docs || {};
   const today = new Date().toISOString().slice(0, 10);
@@ -55646,6 +55726,8 @@ button.mc-title:hover{text-decoration:underline}
 .dash-paged > :not(.dash-back):not(.dash-paged-empty):not(.modal-backdrop):not(:has(.dash-rows-all)),
 .dash-paged .dash-top > :not(.modal-backdrop):not(:has(.dash-rows-all)){display:none}
 .dash-paged .dash-top{display:block}
+.seat-lic h3{margin:0 0 14px}
+.seat-lic .fld{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}
 .sec-count.red{background:var(--red);color:#fff}
 
 /* coverage: custom cities + multiple radii */
