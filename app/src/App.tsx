@@ -60060,11 +60060,91 @@ button.lm-open{cursor:pointer}
 // brightness(0) then invert(1) draws any image as a white silhouette. Only in
 // the signed-in header: the sign-in page, the Branding preview and anything a
 // stranger sees keep the company's real colors.
-const DARK_TOKENS = `:root[data-theme="dark"]{color-scheme:dark;--paper:#121311;--card:#1c1a17;
-  --ink:#e8ece9;--ink-soft:#a9b6af;--line:#33302a;--brand:#4fae80;--brand-dk:#6cc095;
+const SKIN_CSS = `
+/* ===== SKIN. The look, laid over the sheet above without changing any layout.
+   Asked for as a redesign that does not read as a stock design, toward a
+   defense-hardware aesthetic: a cool concrete page, near-black type and
+   buttons, square corners, hairline rules instead of shadows, and small
+   uppercase monospaced labels over large tight numbers. Every rule here has
+   the same selector as the one it replaces and comes after it, so it wins on
+   order and adds no specificity; the dark twins are generated from it like
+   the rest. Status colors (green, amber, red) keep their meaning. ===== */
+:root{--ink:#0d0f0e;--ink-soft:#5c605d;--paper:#ecedea;--card:#fafaf8;--line:#d3d5d0;
+  --brand:#1d6b4b;--brand-dk:#0f4e35;--shadow:none;--ui:'Inter Tight','Inter',system-ui,sans-serif;
+  --mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,monospace}
+.ss-root{font-family:var(--ui);letter-spacing:-.005em}
+.ss-header{background:var(--card);border-bottom:1px solid var(--ink);padding:12px 24px}
+.brand-name{font-family:var(--ui);font-weight:700;letter-spacing:-.03em;text-transform:uppercase;font-size:16px}
+.brand-home{border-radius:2px}
+.tabs{background:none;padding:0;border-radius:0;gap:0;border-bottom:1px solid var(--line)}
+.tabs button{border-radius:0;padding:10px 14px;font-family:var(--mono);font-size:11.5px;font-weight:600;
+  text-transform:uppercase;letter-spacing:.08em;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs button.on{background:none;box-shadow:none;color:var(--ink);border-bottom-color:var(--ink)}
+.tabs .count{border-radius:2px;font-family:var(--mono);font-size:10.5px}
+.ss-main{padding-top:28px}
+.btn-solid{background:var(--ink);color:var(--card);border-radius:2px;font-family:var(--mono);font-size:12px;
+  font-weight:600;text-transform:uppercase;letter-spacing:.08em;padding:11px 18px}
+.btn-solid:hover{background:#2a2e2c}
+.btn-ghost{border:1px solid var(--ink);background:transparent;border-radius:2px;font-family:var(--mono);
+  font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;padding:11px 16px}
+.btn-ghost:hover{background:var(--ink);color:var(--card)}
+.fld input,.fld select,.fld textarea{border-radius:2px;border-color:var(--line);background:#fff}
+.fld input:focus,.fld select:focus,.fld textarea:focus{outline:none;border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)}
+.search-input{border-radius:2px;box-shadow:none}
+.card{border-radius:3px;box-shadow:none}
+.card:hover{border-color:var(--ink);transform:none}
+.portal-panel{border-radius:3px;box-shadow:none}
+.portal-panel h4{font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.12em;color:var(--ink-soft)}
+.crm-card{border-radius:3px}
+.crm-card h3{font:600 11px var(--mono);text-transform:uppercase;letter-spacing:.12em;color:var(--ink-soft)}
+.crm-kpis div{border-radius:2px;background:transparent;border:1px solid var(--line)}
+.crm-kpis dt{font:600 10.5px var(--mono);text-transform:uppercase;letter-spacing:.1em}
+.crm-kpis dd{font:600 26px var(--ui);letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.dash-card{border-radius:3px;box-shadow:none;border-left:2px solid var(--ink)}
+.dash-card:hover{border-color:var(--ink)}
+.dc-num{font-family:var(--ui);font-weight:600;font-size:32px;letter-spacing:-.05em;font-variant-numeric:tabular-nums}
+.dc-lab{font-family:var(--mono);font-size:10.5px;text-transform:uppercase;letter-spacing:.1em}
+.sched-hero{border-radius:3px;box-shadow:none}
+.gs-card{border-radius:3px}
+.job-card{border-radius:3px;box-shadow:none}
+.appt-sec{border-radius:3px}
+.modal{border-radius:4px;box-shadow:0 0 0 1px var(--ink),0 30px 60px rgba(0,0,0,.28)}
+.dash-hello h2{font-family:var(--ui);font-size:30px;font-weight:600;letter-spacing:-.045em}
+.seg-tabs{background:none;border:0;border-bottom:1px solid var(--line);padding:0;border-radius:0;gap:0}
+.seg-tabs button{border-radius:0;font-family:var(--mono);font-size:11.5px;font-weight:600;text-transform:uppercase;
+  letter-spacing:.08em;border-bottom:2px solid transparent;margin-bottom:-1px;padding:10px 14px}
+.seg-tabs button.on{background:none;box-shadow:none;border-bottom-color:var(--ink)}
+.tn-chip{border-radius:2px;font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase}
+.sec-count{border-radius:2px;font-family:var(--mono)}
+.pf-top{background:#0a0b0b;border-bottom:1px solid #2a2d2b}
+.pf-nav button{font-family:var(--mono);font-size:11.5px;text-transform:uppercase;letter-spacing:.08em;border-radius:0}
+.pf-root{font-family:var(--ui)}
+.empty{font-family:var(--mono);font-size:12px;text-transform:uppercase;letter-spacing:.08em}
+
+/* The controls the token pass could not reach. */
+.add-btn{background:var(--ink);color:var(--card);font-family:var(--mono);font-size:12px;text-transform:uppercase;letter-spacing:.08em}
+.add-btn:hover{background:#2a2e2c}
+.user-btn{background:transparent}
+.btn-notify{font-family:var(--mono);font-size:11.5px;text-transform:uppercase;letter-spacing:.08em}
+.ws-switch{border-radius:0;padding:0;gap:0;background:transparent;border:1px solid var(--ink)}
+.ws-switch button{border-radius:0;font:600 11.5px var(--mono);text-transform:uppercase;letter-spacing:.1em;min-height:34px}
+.ws-switch button.on{background:var(--ink);color:var(--card)}
+.dash-sec h3{font-family:var(--mono);font-size:11.5px;font-weight:600;text-transform:uppercase;letter-spacing:.12em;color:var(--ink-soft)}
+.sh-all,.sh-link{font-family:var(--mono);font-size:11px;text-transform:uppercase;letter-spacing:.08em}
+.dash-row{box-shadow:none}
+.dash-row:hover{border-color:var(--ink)}
+`;
+const DARK_TOKENS = `:root[data-theme="dark"]{color-scheme:dark;--paper:#0a0b0b;--card:#121413;
+  --ink:#eceeec;--ink-soft:#9aa29d;--line:#2a2e2c;--brand:#4fae80;--brand-dk:#6cc095;
   --amber-ink:#e0a64a;--shadow:0 1px 2px rgba(0,0,0,.4)}
 :root[data-theme="dark"] img{color-scheme:light}
 :root[data-theme="dark"] .header-top .brand-logo img{filter:brightness(0) invert(1)}
 :root[data-theme="dark"] .job-phase.jp-completed{background:#4fae80;color:#0f1a14;box-shadow:0 0 0 1px #4fae80}
 `;
-const CSS = withDark(BASE_CSS) + DARK_TOKENS;
+// SQUARE CORNERS, in one pass rather than a rule per component: every radius
+// up to 16px comes down to 3px. Circles and pills are written as 50%, 999px
+// or 18px and up, and keep their shape, because an avatar or a dot that went
+// square would read as broken rather than as a style.
+const squareCorners = (css) => css.replace(/border-radius:\s*([0-9.]+)px(?=[;}\s])/g,
+  (m, n) => (Number(n) > 3 && Number(n) <= 16 ? "border-radius:3px" : m));
+const CSS = withDark(squareCorners(BASE_CSS) + SKIN_CSS) + DARK_TOKENS;
