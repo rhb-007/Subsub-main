@@ -13,17 +13,17 @@
    tests read. */
 
 :root{
-  /* Palette A: concrete + SubSub green. */
-  --ink:#0d0f0e;
-  --forest:#0a0b0b;        /* the dark bands and the header */
-  --forest-lift:#17191a;
-  --forest-line:#2e3230;
-  --bone:#ecedea;          /* the light alternate band */
-  --rule:#d3d5d0;
-  --muted:#5c605d;
-  --gold:#1d6b4b;          /* the accent: buttons, bullets, focus */
-  --gold-dk:#0f4e35;
-  --gold-ink:#1d6b4b;
+  /* Palette D: slate + field green. */
+  --ink:#0f1720;
+  --forest:#0f1720;        /* the dark bands and the header */
+  --forest-lift:#1a2530;
+  --forest-line:#2c3a48;
+  --bone:#e6e9ec;          /* the light alternate band */
+  --rule:#cfd6dd;
+  --muted:#526070;
+  --gold:#1f7a4f;          /* the accent: buttons, bullets, focus */
+  --gold-dk:#145c3a;
+  --gold-ink:#1f7a4f;
   --accent-on-dark:#5fd39a;
   --r:3px;
   --ui:'Inter Tight','Inter',system-ui,sans-serif;

@@ -18254,6 +18254,16 @@ refactor.
   - **It is published**: `.assetsignore` allows `/site-skin.css`, and
     `test:siteassets` knows it is a site file.
 
+- **THE PALETTE IS D, SLATE AND FIELD GREEN, CHOSEN FROM FIVE MOCKED ON REAL
+  SCREENS.** The owner compared A (concrete and green), B (graphite night), C
+  (bone and orange), D and E (sand and gold) on the app dashboard and the
+  marketing home page, and picked D. Ink and the dark bands are `#0f1720`, the
+  page `#e6e9ec`, cards `#f6f8f9`, lines `#cfd6dd`, muted text `#526070`, and the
+  accent is green `#1f7a4f` (`#145c3a` on hover). Dark mode is slate too
+  (`#0b1118` page, `#131b24` card). The colors live in three places that must be
+  changed together: `SKIN_CSS`'s `:root`, `DARK_TOKENS` and `.pf-top` in
+  `App.tsx`, and the token block at the top of `site-skin.css`.
+
 ## Working here
 
 - The app is `app/` (Vite + React, one large `App.tsx`), the API is

@@ -60069,8 +60069,8 @@ const SKIN_CSS = `
    the same selector as the one it replaces and comes after it, so it wins on
    order and adds no specificity; the dark twins are generated from it like
    the rest. Status colors (green, amber, red) keep their meaning. ===== */
-:root{--ink:#0d0f0e;--ink-soft:#5c605d;--paper:#ecedea;--card:#fafaf8;--line:#d3d5d0;
-  --brand:#1d6b4b;--brand-dk:#0f4e35;--shadow:none;--ui:'Inter Tight','Inter',system-ui,sans-serif;
+:root{--ink:#0f1720;--ink-soft:#526070;--paper:#e6e9ec;--card:#f6f8f9;--line:#cfd6dd;
+  --brand:#1f7a4f;--brand-dk:#145c3a;--shadow:none;--ui:'Inter Tight','Inter',system-ui,sans-serif;
   --mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,monospace}
 .ss-root{font-family:var(--ui);letter-spacing:-.005em}
 .ss-header{background:var(--card);border-bottom:1px solid var(--ink);padding:12px 24px}
@@ -60116,7 +60116,7 @@ const SKIN_CSS = `
 .seg-tabs button.on{background:none;box-shadow:none;border-bottom-color:var(--ink)}
 .tn-chip{border-radius:2px;font-family:var(--mono);font-size:13px;line-height:1.25;letter-spacing:.06em;font-variant-caps:all-small-caps}
 .sec-count{border-radius:2px;font-family:var(--mono)}
-.pf-top{background:#0a0b0b;border-bottom:1px solid #2a2d2b}
+.pf-top{background:#0f1720;border-bottom:1px solid #2c3a48}
 .pf-nav button{font-family:var(--mono);font-size:16.9px;font-variant-caps:all-small-caps;letter-spacing:.05em;border-radius:0}
 .pf-root{font-family:var(--ui)}
 .empty{font-family:var(--mono);font-size:16px;font-variant-caps:all-small-caps;letter-spacing:.05em}
@@ -60150,8 +60150,8 @@ const SKIN_CSS = `
 .pf-root .fbar .fbar-sel select,.pf-root .fbar .fbar-q input{border:0 !important;background:transparent !important;
   box-shadow:none !important;min-height:40px;padding-left:4px}
 `;
-const DARK_TOKENS = `:root[data-theme="dark"]{color-scheme:dark;--paper:#0a0b0b;--card:#121413;
-  --ink:#eceeec;--ink-soft:#9aa29d;--line:#2a2e2c;--brand:#4fae80;--brand-dk:#6cc095;
+const DARK_TOKENS = `:root[data-theme="dark"]{color-scheme:dark;--paper:#0b1118;--card:#131b24;
+  --ink:#e8edf2;--ink-soft:#93a1b0;--line:#26313d;--brand:#4fae80;--brand-dk:#6cc095;
   --amber-ink:#e0a64a;--shadow:0 1px 2px rgba(0,0,0,.4)}
 :root[data-theme="dark"] img{color-scheme:light}
 :root[data-theme="dark"] .header-top .brand-logo img{filter:brightness(0) invert(1)}
