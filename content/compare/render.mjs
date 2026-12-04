@@ -160,7 +160,7 @@ export function faqPairs(body) {
 
 // ---- the page -------------------------------------------------------------
 export const PAGE_CSS = `
-.cmp-wrap{max-width:46rem;margin:0 auto;padding:46px 22px 72px}
+.cmp-wrap{max-width:var(--max,1180px);margin:0 auto;padding:46px 30px 72px}
 .cmp-wrap h1{font-size:clamp(28px,4.4vw,40px);line-height:1.12;letter-spacing:-.02em;margin:0 0 18px}
 .cmp-wrap h2{font-size:22px;letter-spacing:-.01em;margin:38px 0 12px}
 .cmp-wrap h3{font-size:17px;margin:26px 0 8px}

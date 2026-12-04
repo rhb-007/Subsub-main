@@ -18280,6 +18280,13 @@ refactor.
   general rule (linking to the state hub). So no hub is one link and no
   combination page is invented. The index's By trade section lists all 29.
 
+  **And four more pages went to the same width**: `/developers` (`.dev-wrap`),
+  the tools (`.tl-wrap` in `build-tools.mjs`: `/check` and
+  `/handyman-limits`), and the compare and blog pages (`.cmp-wrap`). Each is
+  `var(--max,1180px)` with 30px sides, 20px on a phone. This also ended the
+  sideways scroll `/developers` had at 390px, which was recorded as still
+  open above.
+
 ## Working here
 
 - The app is `app/` (Vite + React, one large `App.tsx`), the API is
