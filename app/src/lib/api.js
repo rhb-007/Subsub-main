@@ -720,7 +720,7 @@ export const api = {
   // 085. A point per job or building this seat can already list; names and
   // crews are joined on the screen from what it holds.
   mapPoints: (of) => request(`/map/points?of=${of === "buildings" ? "buildings" : "jobs"}`),
-  myCompany: () => request("/my-company"),
+  myCompany: (companyId) => request(companyId ? `/my-company?companyId=${encodeURIComponent(companyId)}` : "/my-company"),
   verifyMyLicense: () => request("/my-company/verify-license", { method: "POST" }),
   // 075. This seat's referral code, link, who it brought in and what that
   // earned; and sending the pre-written invite. Texts are only COUNTED here --

@@ -110,6 +110,9 @@ try {
   t.ck("no hiring steps", !r.titles.some((x) => /Bring your|Create your first job|Approve their/.test(x)),
     JSON.stringify(r.titles));
   t.ck("the Compliance pack card is beside it", r.pack, "");
+  const w9 = await v.page.evaluate(() => [...document.querySelectorAll(".cpack [data-w9-blank]")].map((a) => a.href));
+  t.ck("with no W-9 on file, the card offers a blank one from the IRS",
+    w9.length === 1 && w9[0] === "https://www.irs.gov/pub/irs-pdf/fw9.pdf", JSON.stringify(w9));
 
   // The license step opens a form here, not Account -> Company, which a
   // contractor seat does not have.

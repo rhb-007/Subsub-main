@@ -262,6 +262,25 @@ try {
       t.ck(`${kind}: and is pressable on an untouched form`, shape?.save?.disabled === false,
         JSON.stringify(shape?.save));
 
+      // A bond has a start date and can be ongoing, with no expiration.
+      if (kind === "bond") {
+        const term = await page.evaluate(() => {
+          const f = [...document.querySelectorAll(".form")].find((x) => /^Review /i.test(x.innerText));
+          const has = { start: !!f.querySelector("[data-bond-start]"), term: !!f.querySelector("[data-bond-term]") };
+          f.querySelector("[data-bond-ongoing]")?.click();
+          return has;
+        });
+        await wait(200);
+        const after = await page.evaluate(() => {
+          const f = [...document.querySelectorAll(".form")].find((x) => /^Review /i.test(x.innerText));
+          return { dateOff: !!f.querySelector('[data-bond-term] input[type="date"]')?.disabled,
+            said: /Ongoing/.test(f.querySelector("[data-bond-term]")?.innerText || "") };
+        });
+        t.ck("bond: a start date is asked for", term.start, JSON.stringify(term));
+        t.ck("bond: and the term is expires-on or ongoing", term.term && after.said, JSON.stringify({ term, after }));
+        t.ck("bond: choosing Ongoing sets the expiration aside", after.dateOff, JSON.stringify(after));
+      }
+
       // Type something only this document's form has, then park it.
       const before = saved.length;
       await page.evaluate((who) => {
@@ -279,6 +298,8 @@ try {
       await wait(900);
 
       const hit = saved[saved.length - 1];
+      if (kind === "bond") t.ck("bond: the draft carries ongoing", hit?.body?.draft?.ongoing === true && !hit?.body?.draft?.expires,
+        JSON.stringify(hit?.body?.draft));
       t.ck(`${kind}: it saved`, saved.length === before + 1, `${before} -> ${saved.length}`);
       t.ck(`${kind}: against the right document`, hit?.kind === kind, String(hit?.kind));
       t.ck(`${kind}: carrying what was typed`,

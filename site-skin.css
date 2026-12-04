@@ -135,3 +135,10 @@ svg[stroke="#E39B32"],svg [stroke="#E39B32"]{stroke:var(--gold)}
 /* The licensing pages' dark call-to-action band set its button text dark for
    the old gold; on the green it has to be white. */
 .lic-sub-cta .btn{color:#fff}
+
+/* White text on every green fill. The pages were written for a gold accent with
+   dark ink on it; on this green, dark ink reads at about 3:1, which is what the
+   "2 months free" badge looked like on a phone. */
+.cy-save,.cycle button[aria-selected="true"] .cy-save,.soon-tag,
+.tl-btn-gold,.tl-btn-gold:hover,.lic-sub-cta .btn{color:#fff}
+.ld-n{color:var(--accent-on-dark)}

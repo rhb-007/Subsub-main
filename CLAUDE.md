@@ -18314,6 +18314,47 @@ refactor.
   stop fails one, and gating the ZIP lookups fails two. `estimates-test` and
   `sale-sign-test` ran their CRM on a Basic fixture and now run on Scale.
 
+- **WHITE TEXT ON EVERY GREEN FILL, A BOND CAN BE ONGOING, A DOCUMENT REQUEST
+  CAN BE EDITED BEFORE IT GOES, AND A BLANK W-9 IS ONE TAP AWAY.** Six asks with
+  screenshots.
+  - **Contrast.** The marketing pages were written for a gold accent with dark
+    ink on it. On the green accent that ink read at about 3:1, which is what the
+    pricing page's "2 months free" badge looked like on a phone. `site-skin.css`
+    sets white on `.cy-save`, `.soon-tag`, `.tl-btn-gold` and `.lic-sub-cta
+    .btn` (about 5.3:1 on `#1f7a4f`), and `test:siteskin` pins each.
+  - **A bond has a start date, and its term is "Expires on" or "Ongoing".** Many
+    bonds are continuous: they run until the surety cancels them. Ongoing stores
+    no expiration, which `docs.js` already reads as "does not expire" (green,
+    never chased), and the review route clears an old date with an explicit
+    `CASE` rather than the `COALESCE` that would have kept it. The start date is
+    `company_docs.effective_on`, which existed and was never asked for. A bond
+    with no expiration reads "Ongoing" on the Compliance pack tab and the pack
+    page. A bond already verified with no date opens as Ongoing. No migration.
+  - **The request email is two boxes, subject and message**, seeded from the
+    server's words, with *Back to the standard words* once changed. The server
+    sends them as typed (`ownMessage`), keeping the one thing the email exists
+    for: the preview's "(your personal sign-up link)" becomes the real link, and
+    an edit that dropped the upload link gets it back at the end. Edited words
+    outrank words staff saved on the Notifications screen (`notice.own`); off is
+    still off. The mail log records the subject that went.
+  - **A blank W-9 from the IRS, where one is missing.** The setup checklist's
+    W-9 step, the pack card and both Compliance pack screens link
+    `https://www.irs.gov/pub/irs-pdf/fw9.pdf` (`W9_BLANK_URL`) while no W-9 is
+    on file. Linked rather than copied here, because the IRS revises the form.
+  - **View as read the wrong company.** A contractor seat's setup card and pack
+    card read `GET /api/my-company`, which answers the CALLER's company; under
+    View as the caller is the admin, so a sub with every document read 0 of 5.
+    The card now names the company it previews (`?companyId=`), answered only
+    for a company this account engages, not ended.
+  - **A seat with a role the app did not know took the whole app down**
+    (`ROLES[role].can`, reported while adding a UBI). Every lookup now falls back
+    to the contractor seat, and the users list's optimistic patch keeps a seat's
+    role when a save names none. **Not confirmed:** what left the role empty on
+    the live session; the bundle could not be read from here.
+  `test:docreqedit` (19), `test:docdraftui` (53) and `test:seatsetup` (11).
+  Dropping the link keep fails two, and keeping the old expiration fails two.
+  **Not driven in a browser:** the edit boxes themselves; the route is.
+
 ## Working here
 
 - The app is `app/` (Vite + React, one large `App.tsx`), the API is

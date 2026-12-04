@@ -17,7 +17,7 @@ import { sendEmail, applicationDecidedEmail, welcomeEmail, founderIntroEmail, de
   docRenewedEmail, embedNudgeEmail, docInboxEmail, inspectionReportEmail,
   waiverRequestEmail, portalUrl, passportAccessRequestEmail, passportAccessDecisionEmail,
   licenseExpiryEmail, actionReminderEmail, messageNotifyEmail, messageEmail, messageReplyRefusedEmail,
-  agreementSentEmail, rosterJoinedEmail, docUploadedEmail } from "./mail.js";
+  agreementSentEmail, rosterJoinedEmail, docUploadedEmail, textToHtml } from "./mail.js";
 import * as MAIL from "./mail.js";
 import { validAppointment, repClashes, STATUSES as APPT_STATUSES, CALLCENTER_STATUSES,
   BOOKING_ROLES, SALES_ROLES, REP_ROLES, OFFICE_ROLES, takesAppointments, serviceLabel, apptWhenText,
@@ -6058,7 +6058,20 @@ const myCompanyToJs = (co) => ({
 });
 
 app.get("/api/my-company", requireRole("admin", "pm", "contractor"), async (c) => {
-  const companyId = await seatCompany(c);
+  // VIEW AS. An admin or pm previewing a contractor seat on their own roster
+  // reads THAT company, or the seat's set-up card answers about the account's
+  // own company and shows the sub's documents as never added. Only a company
+  // this account engages (not ended), which is already readable on its card.
+  const asked = c.req.query("companyId");
+  let companyId = null;
+  if (asked) {
+    const { accountId, role } = c.get("auth");
+    if (!["admin", "pm"].includes(role)) return c.json({ error: "not_found" }, 404);
+    const en = await c.env.DB.prepare(`SELECT 1 FROM engagements WHERE account_id = ? AND company_id = ?
+      AND status != 'ended'`).bind(accountId, asked).first();
+    if (!en) return c.json({ error: "not_found" }, 404);
+    companyId = asked;
+  } else companyId = await seatCompany(c);
   if (!companyId) {
     const why = await noCompanyReason(c);
     return why === "not_hireable"
@@ -14879,7 +14892,10 @@ app.post("/api/subs/:companyId/documents/:kind/review", requireRole("admin", "pm
     try {
       const rows = await currentDocRows(c.env.DB, companyId);
       const cur = rows[kind];
-      const expires = isoDay(body.expiresOn ?? body.expires);
+      // A bond marked ongoing runs until the surety cancels it: no expiry,
+      // and an old one is cleared rather than kept by the COALESCE below.
+      const ongoing = kind === "bond" && body.ongoing === true ? 1 : 0;
+      const expires = ongoing ? null : isoDay(body.expiresOn ?? body.expires);
       const coverage = centsOf(body.coverageCents ?? body.coverage);
       if (cur) {
         await c.env.DB.prepare(
@@ -14887,11 +14903,11 @@ app.post("/api/subs/:companyId/documents/:kind/review", requireRole("admin", "pm
              issuer = COALESCE(?, issuer), policy_no = COALESCE(?, policy_no),
              coverage_cents = COALESCE(?, coverage_cents),
              effective_on = COALESCE(?, effective_on),
-             expires_on = COALESCE(?, expires_on),
+             expires_on = CASE WHEN ? = 1 THEN NULL ELSE COALESCE(?, expires_on) END,
              approved_at = CURRENT_TIMESTAMP, approved_by = ?
            WHERE id = ?`
         ).bind((body.issuer || "").trim() || null, (body.policyNo || "").trim() || null,
-          coverage, isoDay(body.effectiveOn), expires, userId, cur.id).run();
+          coverage, isoDay(body.effectiveOn), ongoing, expires, userId, cur.id).run();
       } else {
         // Approving a file that predates 037, or one uploaded before this
         // shipped. There is a file -- the boolean says so -- and now there is
@@ -32997,6 +33013,30 @@ app.get("/api/notify/documents/preview", requireRole("admin", "pm"), async (c) =
   });
 });
 
+// Edited words for a document request. Blank or unchanged means the standard
+// ones. The link the email exists to carry is put back if the edit lost it:
+// the preview's "(your personal sign-up link)" becomes the real one, and a
+// message with no link at all gets one at the end.
+const OWN_SUBJECT_MAX = 200, OWN_TEXT_MAX = 6000;
+export function ownMessage(b, mail) {
+  const subject = typeof b?.subject === "string" ? b.subject.replace(/\s+/g, " ").trim() : "";
+  let text = typeof b?.text === "string" ? b.text.replace(/\r\n?/g, "\n").trim() : "";
+  if (subject.length > OWN_SUBJECT_MAX) return { error: "subject_too_long" };
+  if (text.length > OWN_TEXT_MAX) return { error: "message_too_long" };
+  if (b?.text != null && typeof b.text === "string" && !text) return { error: "message_empty" };
+  const out = { subject: subject && subject !== mail.subject ? subject : null, text: null, html: null };
+  if (text && text !== String(mail.text || "").trim()) {
+    const link = mail.link && /^https?:\/\//.test(mail.link) ? mail.link : null;
+    if (link) {
+      text = text.replace(/\(your personal sign-up link\)/g, link);
+      if (!text.includes(link)) text = `${text}\n\n${link}`;
+    }
+    out.text = text;
+    out.html = textToHtml(text, link);
+  }
+  return out;
+}
+
 app.post("/api/notify/documents", requireRole("admin", "pm"), async (c) => {
   const { accountId, userId } = c.get("auth");
   const b = await c.req.json().catch(() => ({}));
@@ -33009,13 +33049,20 @@ app.post("/api/notify/documents", requireRole("admin", "pm"), async (c) => {
   // The same function the preview used, so what was reviewed on screen is what
   // goes out -- including which of the two mails it is.
   const { mail, template } = docMailFor(ctx);
-  const result = await sendEmail(c.env, { to, notice: mail.notice, subject: mail.subject, text: mail.text, html: mail.html });
+  // The account may edit the words before sending. Theirs are sent as typed,
+  // with two things kept: the way in (the upload link, or their personal
+  // sign-up link, which the preview could only name), and the account's
+  // plan to send at all.
+  const own = ownMessage(b, mail);
+  if (own.error) return c.json({ error: own.error }, 400);
+  const result = await sendEmail(c.env, { to, notice: own.text ? { ...mail.notice, own: true } : mail.notice,
+    subject: own.subject || mail.subject, text: own.text || mail.text, html: own.html || mail.html });
   // Logged under its own kind, because "we told them what was wrong with their
   // certificate" and "we asked them for documents" are different events and the
   // console counts both.
   await logMail(c.env, { accountId, companyId: ctx.company.id, to,
     kind: template === "findings" ? "doc_findings" : "doc_request",
-    subject: mail.subject, result, sentBy: userId });
+    subject: own.subject || mail.subject, result, sentBy: userId });
 
   if (!result.ok) return c.json({ error: result.error, detail: result.detail }, 502);
   // The invite link went out inside this email, so the invite reads as sent.

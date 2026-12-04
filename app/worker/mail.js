@@ -120,6 +120,7 @@ ${NOREPLY}`;
     text,
     html: textToHtml(text, firstLogin && loginLink === "pending" ? null : link),
     missing,
+    link,
   };
 }
 
@@ -177,6 +178,7 @@ ${NOREPLY}`;
     html: textToHtml(text, link),
     problems,
     kind,
+    link,
   };
 }
 
@@ -1196,7 +1198,7 @@ export const EMAIL_LOGO_URL = "https://subsub.work/email-logo.png";
 // `keepLines` is for a message whose words are a person's rather than ours --
 // a message somebody wrote, an invite an account typed -- where every line
 // break is theirs and joining two lines would rewrite what they said.
-function textToHtml(text, link, opts) {
+export function textToHtml(text, link, opts) {
   const inner = bodyHtml(text, link, opts);
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:640px;border-collapse:collapse">`
     + `<tr><td bgcolor="#103528" style="background:#103528;padding:18px 24px;border-radius:10px 10px 0 0">`
@@ -1286,8 +1288,10 @@ export async function sendEmail(env, { to, subject, text, html, replyTo, fromNam
     const saved = await noticeSetting(env, tag.kind);
     if (saved) {
       if (saved.enabled === 0 && !noticeByKey(tag.kind)?.required) return { ok: false, error: "notice_off" };
-      if (saved.subject) subject = renderNotice(saved.subject, tag.vars).slice(0, NOTICE_SUBJECT_MAX);
-      if (saved.body) {
+      // Words a person edited before pressing send are theirs, and outrank
+      // the standard words staff saved; off still means off.
+      if (saved.subject && !tag.own) subject = renderNotice(saved.subject, tag.vars).slice(0, NOTICE_SUBJECT_MAX);
+      if (saved.body && !tag.own) {
         text = renderNotice(saved.body, tag.vars);
         if (tag.tail && !text.includes(tag.tail)) text = `${text.replace(/\s+$/, "")}\n\n${tag.tail}`;
         html = textToHtml(text, tag.vars?.link || null);

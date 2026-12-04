@@ -1342,6 +1342,17 @@ const headCount = (s) => (s.crews || []).reduce((n, c) => n + (c.members?.length
 // decides which kinds expire and what a status means, and two lists that can
 // disagree about what a document even is defeats the point of having it.
 // Used mid-sentence. Lowercasing DOC_LABELS would mangle "IRS Form W-9".
+// A blank W-9, for a subcontractor who has not got one to upload. The IRS's
+// own address rather than a copy here, because the IRS revises the form and a
+// copy would go out of date without anybody noticing.
+const W9_BLANK_URL = "https://www.irs.gov/pub/irs-pdf/fw9.pdf";
+function W9Blank({ className = "" }) {
+  return (
+    <a className={`w9-blank ${className}`.trim()} href={W9_BLANK_URL} target="_blank" rel="noopener noreferrer" data-w9-blank>
+      <Download size={12} /> {tt("Download a blank W-9 (IRS form)")}
+    </a>
+  );
+}
 const DOC_LABELS_INLINE = {
   insurance: "certificate of insurance",
   bond: "surety bond",
@@ -2922,7 +2933,10 @@ export default function SubSub() {
   const membership = standingIn
     ? { ...seat, role: "admin", propertyIds: [], jobIds: [] }
     : seat;
-  const role = membership.role;
+  // A seat whose role this screen does not know (or that a save left with
+  // none) reads as a contractor seat, the same fallback the seat lookup above
+  // uses, rather than taking the whole app down on ROLES[role].can.
+  const role = ROLES[membership.role] ? membership.role : "contractor";
   // Two gates, not one: the role says what this person may do, the account type
   // says what this account has at all. A general contractor has no building
   // list, so Properties is not theirs to see whatever their role is.
@@ -4657,10 +4671,12 @@ export default function SubSub() {
         // for a pm only. A role change clears both, which is what the route
         // does with them: a stale list sits there looking like it means
         // something.
-        ? { ...m, role: u.role, companyId: u.subId ?? m.companyId,
-            propertyIds: isPropertyScopedRole(u.role)
+        // A save that names no role (a form that hides the picker) keeps the
+        // role the seat has; writing undefined here crashed every screen.
+        ? { ...m, role: u.role || m.role, companyId: u.subId ?? m.companyId,
+            propertyIds: isPropertyScopedRole(u.role || m.role)
               ? (u.propertyIds || []) : [],
-            jobIds: u.role === "pm" ? (u.jobIds || []) : [] } : m));
+            jobIds: (u.role || m.role) === "pm" ? (u.jobIds || []) : [] } : m));
     setUsers((us) => us.map((x) => (x.id === u.id ? { ...x, ...u } : x)));
     setEditUser(null);
   };
@@ -5919,7 +5935,7 @@ export default function SubSub() {
     });
     setCurrentUserId(result.user.id);
     setCurrentAccountId(primary.accountId);
-    setTab(ROLES[primary.role].can[0]);
+    setTab((ROLES[primary.role] || ROLES.contractor).can[0]);
     setLoggedIn(true);
     await hydrateAccount(primary.accountId, result.user.id);
     return null;
@@ -7168,7 +7184,7 @@ export default function SubSub() {
                               onClick={() => {
                                 setCurrentUserId(u.id);
                                 setUserMenu(false);
-                                setTab(ROLES[um.role].can[0]);
+                                setTab((ROLES[um.role] || ROLES.contractor).can[0]);
                               }}>
                               <span className="um-name">{u.name}</span>
                               <span className="um-role">{roleLabelIn(kindOf(account), um.role)}</span>
@@ -9000,7 +9016,7 @@ export default function SubSub() {
             const m = memberships.find((x) => x.userId === id && x.accountId === account.id);
             setViewAsFrom((v) => v || { userId: currentUserId, accountId: account.id, tab });
             setCurrentUserId(id); setPane("dashboard");
-            setTab(ROLES[(m && m.role) || "contractor"].can[0]);
+            setTab((ROLES[m?.role] || ROLES.contractor).can[0]);
           }}
           currentUserId={currentUserId}
           onPatchSub={patchSub} onRequestDocs={requestDocs}
@@ -10077,7 +10093,12 @@ function ServiceCallRow({ c, job, showSubActions, onConfirm, onResolve, onResche
 // A contract and a W-9 are signed once and have no term, so they are not asked
 // for a date. Treating a blank date as doubt would put most of a roster
 // permanently amber, which is the failure shared/docs.js is written to avoid.
-function IssuerFields({ kind, issuer, setIssuer, policyNo, setPolicyNo, expires, setExpires, needsExpiry }) {
+function IssuerFields({ kind, issuer, setIssuer, policyNo, setPolicyNo, expires, setExpires, needsExpiry,
+  effective = "", setEffective = null, ongoing = false, setOngoing = null }) {
+  // A bond is often continuous: it runs until the surety cancels it, so it has
+  // a start date and no end. Ongoing stores no expiry, which shared/docs.js
+  // already reads as "does not expire", rather than inventing a date.
+  const bond = kind === "bond" && !!setOngoing;
   const who = kind === "bond" ? "Surety" : kind === "insurance" ? "Carrier" : "Issued by";
   const num = kind === "bond" ? "Bond number" : kind === "insurance" ? "Policy number" : "Reference";
   return (
@@ -10093,12 +10114,32 @@ function IssuerFields({ kind, issuer, setIssuer, policyNo, setPolicyNo, expires,
         <label className="fld">{num}
           <input value={policyNo} maxLength={80} onChange={(e) => setPolicyNo(e.target.value)} />
         </label>
-        {needsExpiry && (
+        {bond && setEffective && (
+          <label className="fld">Bond start date
+            <input type="date" value={effective} data-bond-start onChange={(e) => setEffective(e.target.value)} />
+          </label>
+        )}
+        {needsExpiry && !bond && (
           <label className="fld">{kind === "bond" ? "Bond expires" : "Policy expires"}
             <input type="date" value={expires} onChange={(e) => setExpires(e.target.value)} />
           </label>
         )}
       </div>
+      {needsExpiry && bond && (
+        <fieldset className="bond-term" data-bond-term>
+          <legend>Bond term</legend>
+          <label className={`bond-term-opt ${!ongoing ? "on" : ""}`}>
+            <input type="radio" name="bond-term" checked={!ongoing} data-bond-expires onChange={() => setOngoing(false)} />
+            <span>Expires on</span>
+            <input type="date" value={expires} disabled={ongoing} aria-label="Bond expires"
+              onChange={(e) => { setOngoing(false); setExpires(e.target.value); }} />
+          </label>
+          <label className={`bond-term-opt ${ongoing ? "on" : ""}`}>
+            <input type="radio" name="bond-term" checked={ongoing} data-bond-ongoing onChange={() => setOngoing(true)} />
+            <span>Ongoing <span className="fld-note">no expiration, runs until the surety cancels it</span></span>
+          </label>
+        </fieldset>
+      )}
       {!needsExpiry && (
         <p className="cov-hint">This document does not expire, so there is no date to record.</p>
       )}
@@ -10313,6 +10354,10 @@ function DocReview({ sub, kind, brand, guard, onVerify, onReject, onSaveDraft, o
     return next;
   });
   const [expires, setExpires] = useState(r?.expires || "");
+  const [effective, setEffective] = useState(r?.effective || sub.docs?.[kind]?.effectiveOn || "");
+  // A bond already verified with no expiry on file was recorded as ongoing.
+  const [ongoing, setOngoing] = useState(kind === "bond" && (r?.ongoing === true
+    || (r?.ongoing == null && r?.status === "verified" && !r?.expires && !!sub.docs?.bond && !sub.docs.bond.expiresOn)));
   // Who wrote it and under what number. Not for show: when a certificate is
   // questioned months later, "Acme Mutual, CGL-99812" is what somebody rings
   // up about, and reconstructing it from a filename is not possible.
@@ -10345,7 +10390,7 @@ function DocReview({ sub, kind, brand, guard, onVerify, onReject, onSaveDraft, o
   const needsExpiry = EXPIRING_DOC_KINDS.includes(kind);
   const canVerify = isIns
     ? attestOk && allLinesOk && requiredLinesFilled && expires
-    : attestOk && bondOk && (!needsExpiry || !!expires);
+    : attestOk && bondOk && (!needsExpiry || !!expires || (kind === "bond" && ongoing));
 
   // What the reviewer has typed, built once. Verify sends it as a verdict and
   // Save parks it as a draft -- two callers reading one shape, because a
@@ -10357,7 +10402,8 @@ function DocReview({ sub, kind, brand, guard, onVerify, onReject, onSaveDraft, o
     // derives it from the findings so the two cannot drift.
     findings: found, checks: ticked, note, overrides,
     ...(isIns ? { limits } : { amount }),
-    ...(needsExpiry ? { expires } : {}),
+    ...(needsExpiry ? (kind === "bond" && ongoing ? { ongoing: true } : { expires }) : {}),
+    ...(kind === "bond" ? { effective: effective || null, effectiveOn: effective || null } : {}),
     issuer: issuer.trim() || null,
     policyNo: policyNo.trim() || null,
     // One number for the record, so a dispute does not need the whole limits
@@ -10540,7 +10586,8 @@ function DocReview({ sub, kind, brand, guard, onVerify, onReject, onSaveDraft, o
         <>
           <IssuerFields kind={kind} issuer={issuer} setIssuer={setIssuer}
             policyNo={policyNo} setPolicyNo={setPolicyNo}
-            expires={expires} setExpires={setExpires} needsExpiry={needsExpiry} />
+            expires={expires} setExpires={setExpires} needsExpiry={needsExpiry}
+            effective={effective} setEffective={setEffective} ongoing={ongoing} setOngoing={setOngoing} />
           <div className="form-sec">Check the document <span className="fld-note">say what is wrong, not just what is right</span></div>
           <FindingList items={checks} found={found} onState={setState} onFix={setFix} />
           {kind === "bond" && (
@@ -25521,6 +25568,7 @@ function HireablePanel({ section = "profile", accountName, myName = "", requests
                           ? `Renew it — ${st.days === 0 ? "expires today" : `${st.days} day${st.days === 1 ? "" : "s"} left`}`
                         : d.fileName || tt("On file")}
                     </span>
+                    {k === "w9" && st.state === "missing" && <W9Blank />}
                   </div>
                   {/* The date in its own column. It was inside the status
                       sentence, which is the one place nobody scans -- and
@@ -25532,7 +25580,7 @@ function HireablePanel({ section = "profile", accountName, myName = "", requests
                     <b>{tt("Expires")}</b>
                     {st.state === "missing" ? "—"
                       : d.expiresOn ? formatExpiry(d.expiresOn)
-                      : tt("Does not expire")}
+                      : k === "bond" ? tt("Ongoing") : tt("Does not expire")}
                   </span>
                   <label className="meas-upload compact">
                     <Upload size={13} /> {d ? tt("Replace") : tt("Upload")}
@@ -27215,7 +27263,8 @@ function GettingStarted({ accountId, trades, subs, jobs, subLimit, onGoAccount, 
   const doc = (id, title, note) => ({
     id, done: !!myDocs[id], title, note,
     actions: [{ label: myDocs[id] ? "Replace it" : "Add it",
-      onClick: onGoDocs || onGoCompany, solid: true }],
+      onClick: onGoDocs || onGoCompany, solid: true },
+      ...(id === "w9" && !myDocs[id] ? [{ label: "Download a blank W-9", href: W9_BLANK_URL }] : [])],
   });
   // The licence names the state, because "contractor license" means a
   // different document in each of them and the reader has exactly one in mind.
@@ -27391,11 +27440,11 @@ function GettingStarted({ accountId, trades, subs, jobs, subLimit, onGoAccount, 
                 <>
                   <p>{step.note}</p>
                   <div className="gs-acts">
-                    {step.actions.map((a) => (
-                      <button key={a.label} className={a.solid ? "btn-solid" : "btn-ghost"} onClick={a.onClick}>
+                    {step.actions.map((a) => (a.href
+                      ? <a key={a.label} className="btn-ghost" href={a.href} target="_blank" rel="noopener noreferrer" data-w9-blank>{a.label}</a>
+                      : <button key={a.label} className={a.solid ? "btn-solid" : "btn-ghost"} onClick={a.onClick}>
                         {a.label}
-                      </button>
-                    ))}
+                      </button>))}
                   </div>
                 </>
               )}
@@ -38463,7 +38512,7 @@ function DocPack({ token, seat = null }) {
                     <span className={lapsed ? "pack-bad" : d.expiresOn ? "pack-good" : ""}>
                       {d.expiresOn
                         ? `${lapsed ? "Expired" : "Current through"} ${packDay(d.expiresOn)}`
-                        : "Does not expire"}
+                        : d.kind === "bond" ? "Ongoing, no expiration" : "Does not expire"}
                     </span>
                   </div>
                 </div>
@@ -40646,11 +40695,13 @@ function ContractorPortal({ weather = null, sub, jobs, pane, mine, elsewhere = [
   // only for a contractor seat (`seatSetup`): the account's own team gets
   // both on its own Dashboard already.
   const [seatCo, setSeatCo] = useState(null);
+  const previewing = !!viewAsPreview;
   const [licOpen, setLicOpen] = useState(false);
   const reloadSeatCo = useCallback(async () => {
-    try { setSeatCo(await api.myCompany()); }
+    // Under View as the request is the admin's, so it names the sub's company.
+    try { setSeatCo(await api.myCompany(previewing ? sub.id : undefined)); }
     catch (e) { console.warn("[seat my-company] not read:", e?.body?.error || e?.message || e); }
-  }, []);
+  }, [previewing, sub.id]);
   useEffect(() => {
     if (!seatSetup || pane !== "dashboard") return;
     reloadSeatCo();
@@ -42704,6 +42755,7 @@ function MyDocRow({ sub, kind, label, Icon, brandName, onUploadDoc, onDeleteDoc 
           })()}
           {st === "missing" && <><AlertTriangle size={11} />{" "}{tt("Not uploaded")}</>}
         </span>
+        {kind === "w9" && st === "missing" && <W9Blank />}
       </div>
       {busy ? (
         <span className="dm-busy">{tt("Working")}{"\u2026"}</span>
@@ -45808,6 +45860,7 @@ function CompliancePack({ company, onManage, onAddField, onReload }) {
           </li>
         ))}
       </ul>
+      {!docs.w9 && <p className="cpack-w9">{tt("No W-9 yet?")}{" "}<W9Blank />{tt(", fill it in and upload it above.")}</p>}
       {err && <p className="cpack-err" role="alert">{err}</p>}
       {canSend ? (
         <div className="cpack-send">
@@ -50637,22 +50690,32 @@ function NotifyForm({ data, brand, onClose }) {
   }, [sub.id, job?.id, trade, kind]);
 
   const smsBody = buildDocSms(sub, job, brand);
-  const subject = preview?.subject || "";
-  const emailBody = preview?.text || "";
+  // Editable before sending, seeded from the server's words. What goes out is
+  // what is in the boxes; the server keeps the upload link in it.
+  const [mySubject, setMySubject] = useState(null);
+  const [myBody, setMyBody] = useState(null);
+  const subject = mySubject ?? preview?.subject ?? "";
+  const emailBody = myBody ?? preview?.text ?? "";
+  const edited = (mySubject != null && mySubject !== (preview?.subject || ""))
+    || (myBody != null && myBody !== (preview?.text || ""));
   const mailConfigured = preview ? preview.configured : true;
-  const canSend = !busy && preview && mailConfigured && sendEmail && hasEmail;
+  const canSend = !busy && preview && mailConfigured && sendEmail && hasEmail && !!emailBody.trim() && !!subject.trim();
   const findingsMail = preview?.template === "findings" && (preview.problems || []).length > 0;
 
   const send = async () => {
     setErr(""); setBusy(true);
     try {
       await api.sendDocRequest({ companyId: sub.id, jobId: job?.id || null,
-        trade: trade || null, kind: kind || null });
+        trade: trade || null, kind: kind || null,
+        ...(edited ? { subject, text: emailBody } : {}) });
       setBusy(false); setSent(true);
     } catch (e) {
       setBusy(false);
       setErr(e?.body?.error === "no_email_on_file" ? "This contractor has no email on file."
         : e?.body?.error === "mail_not_configured" ? "Email delivery isn't configured yet."
+        : e?.body?.error === "message_empty" ? "The message is empty."
+        : e?.body?.error === "message_too_long" ? "The message is too long. Keep it under 6,000 characters."
+        : e?.body?.error === "subject_too_long" ? "The subject is too long. Keep it under 200 characters."
         : `Could not send: ${e?.body?.detail || e?.body?.error || e?.message || "unknown error"}`);
     }
   };
@@ -50742,10 +50805,22 @@ function NotifyForm({ data, brand, onClose }) {
           ) : !preview ? (
             <p className="cov-hint">Loading the message…</p>
           ) : (
-            <div className="msg-preview">
-              <div className="mp-head"><span>Subject</span><strong>{subject}</strong></div>
-              <pre className="mp-body">{emailBody}</pre>
+            <div className="msg-preview msg-edit" data-doc-req-edit>
+              <label className="mp-head"><span>Subject</span>
+                <input className="mp-subject" value={subject} maxLength={200} data-doc-req-subject
+                  onChange={(e) => setMySubject(e.target.value)} />
+              </label>
+              <textarea className="mp-body mp-body-edit" value={emailBody} rows={Math.min(22, Math.max(10, emailBody.split("\n").length + 1))}
+                data-doc-req-body aria-label="Message" onChange={(e) => setMyBody(e.target.value)} />
             </div>
+          )}
+          {preview && (
+            <p className="cov-hint" data-doc-req-note>
+              {edited
+                ? <>Your words will be sent. The upload link stays in it.{" "}
+                    <button className="link-btn" onClick={() => { setMySubject(null); setMyBody(null); }}>Back to the standard words</button></>
+                : "Edit anything before sending. The upload link stays in it."}
+            </p>
           )}
           {preview && !mailConfigured && (
             <p className="wl-err"><AlertTriangle size={13} /> Email delivery isn't configured
@@ -59455,6 +59530,20 @@ button.job-insp:hover{border-color:#2f5577}
 /* 107. The two workspaces, Jobs and CRM, as one segmented switch in the header. */
 .crm-locked-list{margin:6px 0 14px;padding-left:20px;display:flex;flex-direction:column;gap:6px}
 .crm-locked .btn-solid{margin-top:4px}
+.bond-term{border:1px solid var(--line);border-radius:10px;padding:10px 14px 12px;margin:12px 0 0;display:flex;flex-direction:column;gap:8px}
+.bond-term legend{font-size:13px;font-weight:700;color:var(--ink-soft);padding:0 4px}
+.bond-term-opt{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-height:44px;font-size:15px;cursor:pointer}
+.bond-term-opt input[type=radio]{width:20px;height:20px;flex:none;margin:0}
+.bond-term-opt input[type=date]{min-height:44px;padding:0 10px;font-size:15px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
+.bond-term-opt input[type=date]:disabled{opacity:.45}
+@media (max-width:560px){.bond-term-opt input[type=date]{font-size:16px;flex:1 1 160px}}
+.msg-edit .mp-head{display:flex;flex-direction:column;gap:6px}
+.mp-subject{min-height:44px;padding:0 12px;font:600 15px Inter,sans-serif;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);width:100%}
+.mp-body-edit{display:block;width:100%;border:0;border-top:1px solid var(--line);padding:14px;font:14px/1.5 ui-monospace,Menlo,monospace;background:var(--card);color:var(--ink);resize:vertical}
+@media (max-width:560px){.mp-subject,.mp-body-edit{font-size:16px}}
+.w9-blank{display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:600;color:var(--brand);text-decoration:underline;text-underline-offset:2px;min-height:28px}
+.cpack-w9{margin:10px 0 0;font-size:13.5px;color:var(--ink-soft)}
+.mydoc-main .w9-blank,.dm-info .w9-blank{margin-top:4px}
 .ws-switch{display:inline-flex;align-self:flex-start;gap:4px;padding:4px;border-radius:12px;background:var(--paper);border:1px solid var(--line)}
 .ws-switch button{display:inline-flex;align-items:center;gap:7px;min-height:40px;padding:0 18px;border:0;border-radius:9px;background:none;font:700 14px Inter,sans-serif;color:var(--ink-soft);cursor:pointer}
 .ws-switch button.on{background:var(--ink);color:#fff}

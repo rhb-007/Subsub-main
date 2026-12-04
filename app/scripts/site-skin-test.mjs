@@ -33,6 +33,10 @@ ck("and the skin comes after every style block, so it wins", late.length === 0, 
 const css = readFileSync(join(root, "site-skin.css"), "utf8");
 ck("the skin uses small caps, never text-transform", !/text-transform\s*:\s*uppercase/.test(css));
 ck("and has no backtick or stray comment terminator problems", !css.includes("`"));
+// Dark ink on the green accent reads at about 3:1, so every green fill
+// carries white text (the pricing page's "2 months free" badge was one).
+for (const sel of [".cy-save", ".soon-tag", ".tl-btn-gold", ".lic-sub-cta .btn"])
+  ck(`white text on the green fill ${sel}`, new RegExp(sel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "[^{]*\\{color:#fff\\}").test(css.replace(/\s+/g, " ").replace(/, /g, ",")));
 ck("the skin is published", /^!\/site-skin\.css$/m.test(readFileSync(join(root, ".assetsignore"), "utf8")));
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
