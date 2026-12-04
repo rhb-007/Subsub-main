@@ -27435,7 +27435,16 @@ function GettingStarted({ accountId, trades, subs, jobs, subLimit, onGoAccount, 
           <li key={step.id} className={`gs-step ${step.done ? "done" : step.id === current.id ? "now" : "later"}`}>
             <span className="gs-tick">{step.done ? <Check size={13} /> : null}</span>
             <div className="gs-body">
-              <b>{step.title}</b>
+              {/* Every step is a way in, not only the open one: its title opens
+                  the page where that step gets done. */}
+              {(() => {
+                const go = step.actions?.find((a) => a.onClick)?.onClick;
+                return go
+                  ? <button type="button" className="gs-title-link" data-gs-go={step.id} onClick={go}>
+                      <b>{step.title}</b><ChevronRight size={15} aria-hidden="true" />
+                    </button>
+                  : <b>{step.title}</b>;
+              })()}
               {step.id === current.id && (
                 <>
                   <p>{step.note}</p>
@@ -53650,6 +53659,10 @@ p.fld-note{margin:6px 0 0}
 .gs-step.done .gs-tick{background:var(--brand);border-color:var(--brand)}
 .gs-step.done b{color:var(--ink-soft);text-decoration:line-through;font-weight:500}
 .gs-step.later b{color:var(--ink-soft)}
+.gs-title-link{display:flex;align-items:center;gap:6px;width:100%;min-height:32px;padding:0;border:0;background:none;text-align:left;cursor:pointer;color:inherit;font:inherit}
+.gs-title-link svg{flex:none;color:var(--ink-faint);margin-left:auto}
+.gs-title-link:hover b,.gs-title-link:focus-visible b{color:var(--brand);text-decoration:underline;text-underline-offset:3px}
+.gs-step.done .gs-title-link:hover b{text-decoration:line-through underline}
 .gs-body{min-width:0}
 .gs-body b{font-size:13.5px;display:block}
 .gs-body p{margin:5px 0 0;font-size:12.5px;color:var(--ink-soft);line-height:1.5;max-width:56ch}

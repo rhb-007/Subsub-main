@@ -18351,7 +18351,10 @@ refactor.
     to the contractor seat, and the users list's optimistic patch keeps a seat's
     role when a save names none. **Not confirmed:** what left the role empty on
     the live session; the bundle could not be read from here.
-  `test:docreqedit` (19), `test:docdraftui` (53) and `test:seatsetup` (11).
+  - **Every step in Get set up is a link.** Only the open step had a button;
+    each title now opens the page where that step is done (its first action),
+    done steps included, with a chevron at the right.
+  `test:docreqedit` (19), `test:docdraftui` (53) and `test:seatsetup` (13).
   Dropping the link keep fails two, and keeping the old expiration fails two.
   **Not driven in a browser:** the edit boxes themselves; the route is.
 

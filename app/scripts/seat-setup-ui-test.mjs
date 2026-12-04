@@ -137,6 +137,15 @@ try {
   const licDone = await v.page.evaluate(() => [...document.querySelectorAll(".gs-step")]
     .find((li) => /contractor license/.test(li.innerText))?.classList.contains("done"));
   t.ck("the license step now reads done", licDone === true, JSON.stringify(after.titles));
+
+  // Every step's title is a way in to the page where it gets done.
+  const links = await v.page.evaluate(() => [...document.querySelectorAll(".gs-step")].map((li) => ({
+    title: li.querySelector("b")?.innerText, link: !!li.querySelector("[data-gs-go]") })));
+  t.ck("every step title is a link", links.length > 0 && links.every((x) => x.link), JSON.stringify(links.filter((x) => !x.link)));
+  await v.page.evaluate(() => document.querySelector('[data-gs-go="bond"]')?.click());
+  await new Promise((r) => setTimeout(r, 500));
+  const landed = await v.page.evaluate(() => document.querySelector(".dash-hello")?.innerText || "");
+  t.ck("the surety bond step opens the Compliance pack", /compliance pack/i.test(landed), landed);
   t.ck("and nothing crashed", v.crashes.length === 0, JSON.stringify(v.crashes));
   await v.ctx.close();
 } finally {
