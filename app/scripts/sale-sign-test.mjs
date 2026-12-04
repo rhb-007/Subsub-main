@@ -55,7 +55,7 @@ const SCHEMA = readFileSync(join(app, "worker", "schema.sql"), "utf8");
 globalThis.fetch = async () => new Response(JSON.stringify({ id: "em_1" }), { headers: { "Content-Type": "application/json" } });
 const db = freshDb({ base: SCHEMA, migrations: [] });
 db.exec(`
-  INSERT INTO accounts(id,name,kind,subdomain,plan) VALUES ('acc_gc','Outerhome','general_contractor','outerhome','basic');
+  INSERT INTO accounts(id,name,kind,subdomain,plan) VALUES ('acc_gc','Outerhome','general_contractor','outerhome','scale');
   INSERT INTO users(id,name,email) VALUES ('u_admin','Richard Braun','rb@o.test'),('u_sm','Alex Johnson','alex@o.test'),('u_cc','Cara Call','cara@o.test');
   INSERT INTO memberships(id,user_id,account_id,role) VALUES ('m1','u_admin','acc_gc','admin'),('m2','u_sm','acc_gc','sales'),('m3','u_cc','acc_gc','callcenter');
 `);

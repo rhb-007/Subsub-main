@@ -18287,6 +18287,33 @@ refactor.
   sideways scroll `/developers` had at 390px, which was recorded as still
   open above.
 
+- **THE SUBSUB CRM IS SCALE, LOCKED ON THE SERVER, AND NOTHING IN IT IS
+  DELETED ON A DOWNGRADE.** Asked for after the pricing page started saying so:
+  the app has to agree with the page. One middleware (`CRM_PATHS`) answers
+  `403 scale_required` with `feature: "crm"` to every CRM route on a Basic
+  account (leads, appointments, follow-ups, the CRM inbox, settings, templates,
+  sequences, saved views, commission, estimates and their branding, markets). A
+  comp counts as Scale, as everywhere. One place, because a gate written per
+  handler is missing from the next handler.
+  - **What stays open, each on purpose:** the homeowner's own links (signing or
+    declining an estimate already sent, unsubscribing) and the website form,
+    because they belong to somebody outside the account and refusing them would
+    lose a signature or an inquiry over the account's plan; the ZIP lookups
+    (`markets/zips-near`, `markets/zip-towns`), which Where you work uses too;
+    and `crm-rules`, which maps words on arriving jobs and is not the CRM.
+  - **The automation stops too.** A Basic account's running sequence is stopped
+    with `not_on_scale`, and the aftercare sweep (text reminders, review
+    requests, repeat work) reads Scale accounts only. Appointment confirmations
+    and reminders already sent for are left alone.
+  - **On screen:** the CRM tab draws `CrmLocked` (what the CRM is, that it is
+    part of Scale, that nothing in it is lost, and See plans for an admin), the
+    CRM's Add menu offers nothing, and My markets' Where you sell says markets
+    come with Scale instead of loading. A contact center or sales seat on a
+    Basic account sees the same screen.
+  `test:crmscale` (25); removing the gate fails twelve, removing the sequence
+  stop fails one, and gating the ZIP lookups fails two. `estimates-test` and
+  `sale-sign-test` ran their CRM on a Basic fixture and now run on Scale.
+
 ## Working here
 
 - The app is `app/` (Vite + React, one large `App.tsx`), the API is

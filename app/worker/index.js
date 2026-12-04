@@ -980,6 +980,30 @@ app.use("/api/*", async (c, next) => {
   await next();
 });
 
+// THE SUBSUB CRM IS SCALE. Every route behind the CRM pages is refused for an
+// account on Basic, here in one place, because a gate written per handler is a
+// gate missing from the next handler. A comp counts as Scale, as everywhere.
+// What stays open, each deliberately: the homeowner's own links (signing or
+// declining an estimate already sent, unsubscribing) and the website form,
+// because those belong to somebody outside the account and refusing them would
+// lose an inquiry or a signature over the account's plan; the ZIP lookups,
+// which Where you work uses too; and the integrations' word rules (crm-rules),
+// which are about jobs arriving rather than the CRM. Nothing is deleted on a
+// downgrade: the leads and estimates are there again when the account upgrades.
+const CRM_PATHS = /^\/api\/(appointments|sales-leads|sales-followups|crm-(commissions|inbox|library|sequences|settings|templates|views|weather)|estimate-branding|proposals|markets(?!\/(zips-near|zip-towns)(\/|$)))(\/|$)/;
+const crmScaleRequired = (c) => c.json({ error: "scale_required", feature: "crm",
+  detail: "The SubSub CRM is part of the Scale plan." }, 403);
+app.use("/api/*", async (c, next) => {
+  const path = new URL(c.req.url).pathname;
+  if (!CRM_PATHS.test(path)) return next();
+  const auth = c.get("auth");
+  if (!auth?.accountId) return next();
+  const a = await c.env.DB.prepare(`SELECT plan, comped FROM accounts WHERE id = ?`)
+    .bind(auth.accountId).first();
+  if (!accountOnScale(a)) return crmScaleRequired(c);
+  await next();
+});
+
 // Everything a scoped seat does to a named job, work order or service call,
 // checked in one place.
 //
@@ -29422,7 +29446,9 @@ export async function crmSequenceSweep(env, nowMs = Date.now()) {
     out.stopped += 1;
   };
   for (const e of due || []) {
-    const acct = await env.DB.prepare(`SELECT id, name, kind FROM accounts WHERE id = ?`).bind(e.account_id).first();
+    const acct = await env.DB.prepare(`SELECT id, name, kind, plan, comped FROM accounts WHERE id = ?`).bind(e.account_id).first();
+    // The CRM is Scale: an account that left it sends nothing more on its own.
+    if (acct && !accountOnScale(acct)) { await stop(e, "not_on_scale"); continue; }
     const row = await env.DB.prepare(`${LEAD_SELECT} WHERE l.id = ? AND l.account_id = ?`).bind(e.lead_id, e.account_id).first();
     const lead = row ? leadRowToJs(row) : null;
     const consent = lead ? await consentForLead(env, e.account_id, lead.id) : null;
@@ -30967,6 +30993,8 @@ app.post("/api/crm-commissions/:apptId/pay", requireRole("admin"), async (c) => 
 // cannot text yet), a review request a few days after the job is done, and a
 // repeat-business follow-up months later. Each once per sale, written before
 // anything is sent.
+// Scale accounts only, in every query: the CRM is Scale, and an account that
+// left it is not reminded, asked for reviews or chased for repeat work.
 export async function crmAftercareSweep(env, nowMs = Date.now()) {
   try { await env.DB.prepare(`SELECT 1 FROM crm_aftercare LIMIT 1`).first(); }
   catch (err) { if (missingSchema(err)) return { skipped: "113 not migrated" }; throw err; }
@@ -30991,7 +31019,8 @@ export async function crmAftercareSweep(env, nowMs = Date.now()) {
   const { results: soon } = await env.DB.prepare(
     `SELECT a.*, ac.name AS acct_name FROM sales_appointments a JOIN sales_consents sc ON sc.appointment_id = a.id
        JOIN accounts ac ON ac.id = a.account_id
-      WHERE a.date = ? AND a.status IN ('scheduled','confirmed') AND sc.text = 1 AND a.phone IS NOT NULL AND a.phone <> ''`)
+      WHERE a.date = ? AND a.status IN ('scheduled','confirmed') AND sc.text = 1 AND a.phone IS NOT NULL AND a.phone <> ''
+        AND (ac.plan = 'scale' OR ac.comped = 1)`)
     .bind(tomorrow).all();
   for (const row of soon || []) {
     if (!(await claim(row.id, `text:${row.date} ${row.time}`, row.account_id, null))) continue;
@@ -31008,7 +31037,7 @@ export async function crmAftercareSweep(env, nowMs = Date.now()) {
     `SELECT a.*, j.completed_at AS job_done, ac.name AS acct_name, ac.kind AS acct_kind, sc.email AS email_ok
        FROM sales_appointments a JOIN jobs j ON j.id = a.job_id JOIN accounts ac ON ac.id = a.account_id
        LEFT JOIN sales_consents sc ON sc.appointment_id = a.id
-      WHERE a.status = 'sold' AND j.status = 'completed'
+      WHERE a.status = 'sold' AND j.status = 'completed' AND (ac.plan = 'scale' OR ac.comped = 1)
         AND NOT EXISTS (SELECT 1 FROM crm_aftercare x WHERE x.appointment_id = a.id AND x.kind = 'review') LIMIT 500`).all();
   for (const row of done || []) {
     const st = await settingsFor(row.account_id);
@@ -31033,7 +31062,8 @@ export async function crmAftercareSweep(env, nowMs = Date.now()) {
 
   // Repeat business: a follow-up for the lead's owner, months after the sale.
   const { results: sold } = await env.DB.prepare(
-    `SELECT a.* FROM sales_appointments a WHERE a.status = 'sold'
+    `SELECT a.* FROM sales_appointments a JOIN accounts ac ON ac.id = a.account_id
+      WHERE a.status = 'sold' AND (ac.plan = 'scale' OR ac.comped = 1)
         AND NOT EXISTS (SELECT 1 FROM crm_aftercare x WHERE x.appointment_id = a.id AND x.kind = 'repeat') LIMIT 1000`).all();
   for (const row of sold || []) {
     const st = await settingsFor(row.account_id);

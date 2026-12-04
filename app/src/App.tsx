@@ -2993,6 +2993,9 @@ export default function SubSub() {
   // branding on its login screen.
   const account = accounts.find((a) => a.id === membership.accountId) || accounts[0];
   // 107. Read after `account`, because can("appointments") reads it.
+  // The SubSub CRM is Scale (a comp counts). The server refuses its routes on
+  // Basic; this is what the screen reads so it shows why instead of an error.
+  const crmOn = account?.plan === "scale" || !!account?.comped;
   const crmWs = tab === "appointments" || (tab === "account" && acctInCrm) || CRM_ONLY_ROLES.includes(role);
   // Only a seat that has both: a call-center seat has nothing but the CRM.
   const showWsSwitch = can("appointments") && can("dashboard");
@@ -6971,7 +6974,7 @@ export default function SubSub() {
               // 111. In the CRM the Add menu adds people to sell to, at the
               // stage they are at. A call-center seat sets lead and prospect.
               if (crmWs && can("appointments")) {
-                for (const st of LEAD_STAGES.filter((x) => x.id !== "former")) {
+                if (crmOn) for (const st of LEAD_STAGES.filter((x) => x.id !== "former")) {
                   // 112. A contact center seat adds an opportunity by booking
                   // it: the form opens with booking as its main button.
                   if (!SALES_ROLES.includes(role) && !CALLCENTER_STAGES.includes(st.id) && st.id !== "opportunity") continue;
@@ -6982,7 +6985,7 @@ export default function SubSub() {
                     setCrmAsk({ newLead: st.id, n: Date.now() }); setTab("appointments");
                   }]);
                 }
-                if (role === "callcenter") {
+                if (crmOn && role === "callcenter") {
                   actions.push(["crm-appt", "Appointment", "New appointment", PhoneCall, () => {
                     setCrmAsk({ newAppt: true, n: Date.now() }); setTab("appointments");
                   }]);
@@ -8950,7 +8953,7 @@ export default function SubSub() {
           is what made the embed panel invisible to every Basic account while
           the nudge email told them it existed. */}
       {tab === "account" && (
-        <AccountView themeCtl={themeCtl} langCtl={langCtl} langEligible={langEligible}
+        <AccountView crmOn={crmOn} themeCtl={themeCtl} langCtl={langCtl} langEligible={langEligible}
           onOpenLinked={async (id) => { setLinkedTick((n) => n + 1); await reloadAccounts(); await goToSeat(id); }}
           me={me} users={accountUsers} subs={subs} jobs={jobs} brand={brand} plan={plan} role={role}
           properties={accountProperties}
@@ -9037,7 +9040,8 @@ export default function SubSub() {
           onOpenJob={can("jobs") ? (id) => openJob(id) : null} />
       )}
 
-      {tab === "appointments" && can("appointments") && (
+      {tab === "appointments" && can("appointments") && !crmOn && <CrmLocked role={role} />}
+      {tab === "appointments" && can("appointments") && crmOn && (
         <AppointmentsView role={role} meId={currentUserId} ask={crmAsk} onAskUsed={() => setCrmAsk(null)}
           meName={String(me?.name || "").trim().split(/\s+/)[0] || ""} weather={weather}
           accountName={account.name} onUnread={setCrmUnread} subdomain={account.subdomain} theme={brand?.theme || null}
@@ -25779,7 +25783,7 @@ function AutoTurnaroundPanel({ on, onSave }) {
   );
 }
 
-function AccountView({ me, users, subs, jobs, brand, plan, role, canManage, mySub, seatCount, atSeatLimit,
+function AccountView({ crmOn = true, me, users, subs, jobs, brand, plan, role, canManage, mySub, seatCount, atSeatLimit,
   applySubdomain,
   jobsThisMonth, canBrand, billing, onSetBilling, accountKind, onSetAccountKind,
   accountTrades, onSetAccountTrades, subscriptionStatus, currentPeriodEnd, comped, cancelAtPeriodEnd,
@@ -26282,7 +26286,7 @@ function AccountView({ me, users, subs, jobs, brand, plan, role, canManage, mySu
           company row. Two components would be two of each. */}
       {pane === "markets" && (
         <MyMarketsPane work={canManage && ACCOUNT_KINDS[accountKind]?.hireable}
-          sell={takesAppointments(accountKind) && (canManage || role === "pm")} accountName={brand?.name} />
+          sell={takesAppointments(accountKind) && (canManage || role === "pm")} sellLocked={!crmOn} accountName={brand?.name} />
       )}
       {pane === "company" && canManage && ACCOUNT_KINDS[accountKind]?.hireable && (
         <HireablePanel section="profile" accountName={brand?.name} requests={incomingConnects}
@@ -28318,6 +28322,32 @@ function MapHqNote({ state }) {
   if (state === "no_address") return <p className="fine map-hq-note">Your HQ isn't on the map: add your company's city and ZIP in Account → Company.{go}</p>;
   if (state === "not_found") return <p className="fine map-hq-note">Your HQ address couldn't be found on the map. Check it in Account → Company.{go}</p>;
   return null;
+}
+
+// The CRM on a Basic account. Says what it is, that it is part of Scale, and
+// that nothing already in it is gone, with the press that fixes it for an
+// admin and the name of who can for everybody else.
+function CrmLocked({ role }) {
+  const nav = React.useContext(AppNav);
+  return (
+    <main className="ss-main" data-crm-locked>
+      <PageHead title="CRM" sub="Leads, booked estimates, follow-ups and estimates homeowners sign online." />
+      <section className="portal-panel crm-locked">
+        <h4>{tt("The SubSub CRM is part of Scale")}</h4>
+        <ul className="crm-locked-list">
+          <li>{tt("Leads that move from lead to prospect, opportunity and customer")}</li>
+          <li>{tt("Estimates booked from a call script, on a calendar that syncs with Google, Outlook or Apple")}</li>
+          <li>{tt("Email and texts from one inbox, follow-ups and automatic email sequences")}</li>
+          <li>{tt("Estimates homeowners sign online, which become a job with one press")}</li>
+          <li>{tt("Reports on your pipeline, close rate and commission")}</li>
+        </ul>
+        <p className="panel-note">{tt("Anything already in your CRM is kept, and it is all back the moment you move to Scale.")}</p>
+        {nav?.goAccount && role === "admin"
+          ? <button className="btn-solid" data-crm-upgrade onClick={() => nav.goAccount("billing")}>{tt("See plans")}</button>
+          : <p className="fine">{tt("An admin on your account can move it to Scale.")}</p>}
+      </section>
+    </main>
+  );
 }
 
 // A Scale-only feature on Basic: says so, and opens the Subscription tab
@@ -32980,14 +33010,14 @@ const marketBlank = () => ({ name: "", zips: "", cities: "", services: [], activ
 // one map: where the company WORKS (the coverage a hiring account matches
 // jobs against) and where it SELLS (the CRM's markets, which leads are
 // sorted into). Each half is drawn only where it applies.
-function MyMarketsPane({ work = false, sell = false, accountName = "" }) {
+function MyMarketsPane({ work = false, sell = false, sellLocked = false, accountName = "" }) {
   const [data, setData] = useState(null);
   const [adding, setAdding] = useState(0);
   const load = async () => {
     try { setData(await api.listMarkets()); }
     catch (e) { setData(e?.body?.error === "migration_needed" ? { migration: e.body.migration || "112_markets" } : { failed: true }); }
   };
-  useEffect(() => { if (sell) load(); }, [sell]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (sell && !sellLocked) load(); }, [sell, sellLocked]); // eslint-disable-line react-hooks/exhaustive-deps
   const ctx = useMemo(() => ({ markets: data?.markets || [], ready: !!data && !data.failed,
     migration: data?.migration || null, reload: load, mirror: data?.mirror || null, prefs: data?.prefs || null,
     setData }), [data]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -33014,7 +33044,7 @@ function MyMarketsPane({ work = false, sell = false, accountName = "" }) {
           <HireablePanel section="markets" accountName={accountName} onCoverageSaved={() => { if (mirrorOn) load(); }} />
         </section>
       )}
-      {work && sell && data && !data.failed && !data.migration && (
+      {work && sell && !sellLocked && data && !data.failed && !data.migration && (
         <label className={`mm-same ${mirrorOn ? "on" : ""}`} data-markets-same>
           <input type="checkbox" checked={mirrorOn} disabled={mirBusy || !!data?.mirror?.migration}
             onChange={(e) => setMirror(e.target.checked)} data-markets-same-box />
@@ -33033,10 +33063,13 @@ function MyMarketsPane({ work = false, sell = false, accountName = "" }) {
         <section className="mm-half portal-panel" data-markets-sell>
           <h4>{tt("Where you sell")}</h4>
           <p className="panel-note">{tt("Each lead is sorted into a market by ZIP or town, so your team knows which services to offer.")}</p>
-          {data?.failed && <p className="billing-err" role="alert">{tt("Couldn't load your markets.")} <button className="link-btn" onClick={load}>{tt("Try again")}</button></p>}
-          <MarketsCtx.Provider value={ctx}>
-            <CrmMarkets adding={adding} onAdd={() => setAdding((n) => n + 1)} />
-          </MarketsCtx.Provider>
+          {sellLocked && <ScaleHint className="sell-locked">{tt("Markets are part of the SubSub CRM, which comes with Scale.")}</ScaleHint>}
+          {!sellLocked && data?.failed && <p className="billing-err" role="alert">{tt("Couldn't load your markets.")} <button className="link-btn" onClick={load}>{tt("Try again")}</button></p>}
+          {!sellLocked && (
+            <MarketsCtx.Provider value={ctx}>
+              <CrmMarkets adding={adding} onAdd={() => setAdding((n) => n + 1)} />
+            </MarketsCtx.Provider>
+          )}
         </section>
       )}
     </div>
@@ -59420,6 +59453,8 @@ button.job-insp:hover{border-color:#2f5577}
 .crm-fu-state.overdue{color:#8e3422;font-weight:700}
 .crm-fu-state.due{color:#8a5a12;font-weight:700}
 /* 107. The two workspaces, Jobs and CRM, as one segmented switch in the header. */
+.crm-locked-list{margin:6px 0 14px;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.crm-locked .btn-solid{margin-top:4px}
 .ws-switch{display:inline-flex;align-self:flex-start;gap:4px;padding:4px;border-radius:12px;background:var(--paper);border:1px solid var(--line)}
 .ws-switch button{display:inline-flex;align-items:center;gap:7px;min-height:40px;padding:0 18px;border:0;border-radius:9px;background:none;font:700 14px Inter,sans-serif;color:var(--ink-soft);cursor:pointer}
 .ws-switch button.on{background:var(--ink);color:#fff}
