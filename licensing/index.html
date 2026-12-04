@@ -430,7 +430,8 @@ body.nav-open{overflow:hidden}
   @media (max-width:600px){.all-grid{grid-template-columns:1fr}}
 </style>
 <style>
-.lic-wrap{max-width:720px;margin:0 auto;padding:26px 20px 60px}
+.lic-wrap{max-width:var(--max,1180px);margin:0 auto;padding:26px 30px 60px}
+@media (max-width:560px){.lic-wrap{padding:22px 20px 56px}}
 .lic-crumb{display:flex;gap:7px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-bottom:16px}
 .lic-crumb a{color:var(--muted);text-decoration:none}
 .lic-crumb a:hover{text-decoration:underline}
@@ -539,24 +540,16 @@ body.nav-open{overflow:hidden}
     </div>
     <h2>By state</h2>
     <div class="lic-grid">
-      <a href="tx/">Texas<em>No license required</em></a>
-      <a href="wa/">Washington<em>Registration required</em></a>
-      <a href="or/">Oregon<em>Registration required</em></a>
-      <a href="ca/">California<em>State license required</em></a>
-      <a href="fl/">Florida<em>State license required</em></a>
-      <a href="az/">Arizona<em>State license required</em></a>
-      <a href="nv/">Nevada<em>State license required</em></a>
-      <a href="nc/">North Carolina<em>State license required</em></a>
-      <a href="va/">Virginia<em>State license required</em></a>
-      <a href="ut/">Utah<em>State license required</em></a>
-      <a href="la/">Louisiana<em>State license required</em></a>
       <a href="al/">Alabama<em>State license required</em></a>
       <a href="ak/">Alaska<em>State license required</em></a>
+      <a href="az/">Arizona<em>State license required</em></a>
       <a href="ar/">Arkansas<em>State license required</em></a>
+      <a href="ca/">California<em>State license required</em></a>
       <a href="co/">Colorado<em>Set by each city</em></a>
       <a href="ct/">Connecticut<em>Registration required</em></a>
       <a href="de/">Delaware<em>Registration required</em></a>
       <a href="dc/">District of Columbia<em>State license required</em></a>
+      <a href="fl/">Florida<em>State license required</em></a>
       <a href="ga/">Georgia<em>State license required</em></a>
       <a href="hi/">Hawaii<em>State license required</em></a>
       <a href="id/">Idaho<em>Registration required</em></a>
@@ -565,6 +558,7 @@ body.nav-open{overflow:hidden}
       <a href="ia/">Iowa<em>Registration required</em></a>
       <a href="ks/">Kansas<em>Set by each city</em></a>
       <a href="ky/">Kentucky<em>Set by each city</em></a>
+      <a href="la/">Louisiana<em>State license required</em></a>
       <a href="me/">Maine<em>Set by each city</em></a>
       <a href="md/">Maryland<em>State license required</em></a>
       <a href="ma/">Massachusetts<em>State license required</em></a>
@@ -574,19 +568,26 @@ body.nav-open{overflow:hidden}
       <a href="mo/">Missouri<em>Set by each city</em></a>
       <a href="mt/">Montana<em>Registration required</em></a>
       <a href="ne/">Nebraska<em>Registration required</em></a>
+      <a href="nv/">Nevada<em>State license required</em></a>
       <a href="nh/">New Hampshire<em>Set by each city</em></a>
       <a href="nj/">New Jersey<em>Registration required</em></a>
       <a href="nm/">New Mexico<em>State license required</em></a>
       <a href="ny/">New York<em>Set by each city</em></a>
+      <a href="nc/">North Carolina<em>State license required</em></a>
       <a href="nd/">North Dakota<em>State license required</em></a>
       <a href="oh/">Ohio<em>State license required</em></a>
       <a href="ok/">Oklahoma<em>State license required</em></a>
+      <a href="or/">Oregon<em>Registration required</em></a>
       <a href="pa/">Pennsylvania<em>Registration required</em></a>
       <a href="ri/">Rhode Island<em>Registration required</em></a>
       <a href="sc/">South Carolina<em>State license required</em></a>
       <a href="sd/">South Dakota<em>Set by each city</em></a>
       <a href="tn/">Tennessee<em>State license required</em></a>
+      <a href="tx/">Texas<em>No license required</em></a>
+      <a href="ut/">Utah<em>State license required</em></a>
       <a href="vt/">Vermont<em>Registration required</em></a>
+      <a href="va/">Virginia<em>State license required</em></a>
+      <a href="wa/">Washington<em>Registration required</em></a>
       <a href="wv/">West Virginia<em>State license required</em></a>
       <a href="wi/">Wisconsin<em>State license required</em></a>
       <a href="wy/">Wyoming<em>Set by each city</em></a>
@@ -594,10 +595,35 @@ body.nav-open{overflow:hidden}
 
     <h2>By trade</h2>
     <div class="lic-grid">
-      <a href="trade/roofing.html">Roofing<em>Licensed separately in several states</em></a>
-      <a href="trade/electrical.html">Electrical<em>Licensed separately in several states</em></a>
-      <a href="trade/plumbing.html">Plumbing<em>Licensed separately in several states</em></a>
-      <a href="trade/hvac.html">HVAC<em>Licensed separately in several states</em></a>
+      <a href="trade/roofing.html">Roofing<em>Its own rule in 2 states</em></a>
+      <a href="trade/siding.html">Siding<em>Same rule as other work in every state</em></a>
+      <a href="trade/windows_doors.html">Windows / Doors<em>Same rule as other work in every state</em></a>
+      <a href="trade/gutters.html">Gutters<em>Same rule as other work in every state</em></a>
+      <a href="trade/soffit_fascia.html">Soffit / Fascia<em>Same rule as other work in every state</em></a>
+      <a href="trade/coping.html">Coping<em>Same rule as other work in every state</em></a>
+      <a href="trade/masonry.html">Masonry / Brick<em>Same rule as other work in every state</em></a>
+      <a href="trade/solar.html">Solar<em>Same rule as other work in every state</em></a>
+      <a href="trade/framing.html">Framing<em>Same rule as other work in every state</em></a>
+      <a href="trade/concrete.html">Concrete<em>Same rule as other work in every state</em></a>
+      <a href="trade/foundation.html">Foundation<em>Same rule as other work in every state</em></a>
+      <a href="trade/excavation.html">Excavation / Grading<em>Same rule as other work in every state</em></a>
+      <a href="trade/demolition.html">Demolition<em>Same rule as other work in every state</em></a>
+      <a href="trade/electrical.html">Electrical<em>Its own rule in 6 states</em></a>
+      <a href="trade/plumbing.html">Plumbing<em>Its own rule in 5 states</em></a>
+      <a href="trade/hvac.html">HVAC<em>Its own rule in 2 states</em></a>
+      <a href="trade/insulation.html">Insulation<em>Same rule as other work in every state</em></a>
+      <a href="trade/drywall.html">Drywall / Sheetrock<em>Same rule as other work in every state</em></a>
+      <a href="trade/painting.html">Painting<em>Same rule as other work in every state</em></a>
+      <a href="trade/flooring.html">Flooring / Carpet<em>Same rule as other work in every state</em></a>
+      <a href="trade/tile_stone.html">Tile / Stone<em>Same rule as other work in every state</em></a>
+      <a href="trade/cabinets_counters.html">Cabinets / Countertops<em>Same rule as other work in every state</em></a>
+      <a href="trade/trim_carpentry.html">Finish Carpentry<em>Same rule as other work in every state</em></a>
+      <a href="trade/deck_fence.html">Deck / Fence<em>Same rule as other work in every state</em></a>
+      <a href="trade/hardscaping.html">Hardscaping<em>Same rule as other work in every state</em></a>
+      <a href="trade/landscaping.html">Landscaping<em>Same rule as other work in every state</em></a>
+      <a href="trade/garage_doors.html">Garage Doors<em>Same rule as other work in every state</em></a>
+      <a href="trade/restoration.html">Water / Fire Restoration<em>Same rule as other work in every state</em></a>
+      <a href="trade/cleaning.html">Final Clean<em>Same rule as other work in every state</em></a>
     </div>
 
 

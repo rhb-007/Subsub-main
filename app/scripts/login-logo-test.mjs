@@ -37,6 +37,7 @@ const read = (page) => page.evaluate(() => {
     markFills, wordFills,
     h1Visible: h1 ? h1.getBoundingClientRect().height > 2 : null,
     h1: h1?.textContent || "",
+    radius: parseFloat(getComputedStyle(document.querySelector(".login-card")).borderTopLeftRadius),
   };
 });
 
@@ -53,6 +54,7 @@ try {
     t.ck(`${vp.width}px: the mark is gold`, s.markFills.length === 1 && s.markFills[0] === "#E39B32", JSON.stringify(s.markFills));
     t.ck(`${vp.width}px: the word is black`, s.wordFills.length === 1 && s.wordFills[0] === "#111111", JSON.stringify(s.wordFills));
     t.ck(`${vp.width}px: the name is not printed a second time`, s.h1Visible === false && s.h1 === "SubSub", JSON.stringify(s));
+    t.ck(`${vp.width}px: the card's corners are square, like the rest of the redesign`, s.radius <= 3, String(s.radius));
     t.ck(`${vp.width}px: nothing crashed`, crashes.length === 0, crashes.join(" | "));
     await ctx.close();
   }
@@ -62,6 +64,7 @@ try {
   const c = await read(page);
   t.ck("a company's page shows its own name", /Cascade Management/.test(c.h1) && c.h1Visible === true, JSON.stringify(c));
   t.ck("and not SubSub's stacked logo", c.stacked === false, JSON.stringify(c));
+  t.ck("a company's sign-in card is square-cornered too", c.radius <= 3, String(c.radius));
   await ctx.close();
 } finally {
   await browser.close(); web.close(); api.close();

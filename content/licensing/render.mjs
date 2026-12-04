@@ -12,7 +12,7 @@
 
 import { HEAD_TAGS } from "../gtag.mjs";
 import { SKIN_TAGS } from "../skin.mjs";
-import { LEVEL_LABEL, answerFor, baselineOf, earnsPage, ASKED_ANYWAY, pageUrl }
+import { LEVEL_LABEL, answerFor, baselineOf, earnsPage, stateEarnsPage, ASKED_ANYWAY, pageUrl }
   from "../../app/shared/licensing.js";
 
 export const esc = (s) => String(s == null ? "" : s)
@@ -25,7 +25,8 @@ const SITE = "https://subsub.work";
 // rather than replacing it. Everything is prefixed so nothing here can reach
 // the rest of the site.
 export const PAGE_CSS = `
-.lic-wrap{max-width:720px;margin:0 auto;padding:26px 20px 60px}
+.lic-wrap{max-width:var(--max,1180px);margin:0 auto;padding:26px 30px 60px}
+@media (max-width:560px){.lic-wrap{padding:22px 20px 56px}}
 .lic-crumb{display:flex;gap:7px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-bottom:16px}
 .lic-crumb a{color:var(--muted);text-decoration:none}
 .lic-crumb a:hover{text-decoration:underline}
@@ -428,24 +429,35 @@ ${state.cities.map((c) => `      <li><span>${esc(c)}</span></li>`).join("\n")}
     body });
 }
 
+const byName = (list) => [...list].sort((a, b) => a.name.localeCompare(b.name));
+
 // ---- trade hub ----------------------------------------------------------
 
 export function tradeHubPage({ chrome, trade, states, today }) {
-  const rows = states
+  const listed = byName(states.filter((st) => stateEarnsPage(st, { today }).ok));
+  const rows = listed
     .filter((st) => earnsPage(st, trade.id, { today }).ok)
     .map((st) => ({ st, a: answerFor(st, trade.id) }));
+  const rest = listed.filter((st) => !earnsPage(st, trade.id, { today }).ok);
   const title = `${trade.label} licensing by state | SubSub`;
   const body = `
     <h1>${esc(trade.label)} licensing, state by state</h1>
-    <p class="lic-sub">Where ${esc(trade.label.toLowerCase())} is treated differently from
-      the rest of construction, and who administers it.</p>
+    <p class="lic-sub">What each state requires for ${esc(trade.label.toLowerCase())} work,
+      and who administers it.</p>
+${rows.length ? `
+    <h2>States with a rule of their own</h2>
     <div class="lic-grid">
 ${rows.map(({ st, a }) => `      <a href="../${st.code.toLowerCase()}/${trade.id}.html">${esc(st.name)}<em>${
       esc(LEVEL_LABEL[a.licence])}${a.body ? ` &middot; ${esc(a.body)}` : ""}</em></a>`).join("\n")}
-    </div>
-    <p class="lic-src"><b>Only the states with a specific rule are listed.</b> Where a state
-      applies the same requirement to every trade, its own page says so once rather than
-      repeating it twenty-nine times.</p>
+    </div>` : ""}
+${rest.length ? `
+    <h2>${rows.length ? "Every other state" : "Every state"}</h2>
+    <p class="lic-src">These states apply their general contractor rule to
+      ${esc(trade.label.toLowerCase())} work. Each state's page says what that is.</p>
+    <div class="lic-grid">
+${rest.map((st) => `      <a href="../${st.code.toLowerCase()}/">${esc(st.name)}<em>${
+      esc(LEVEL_LABEL[baselineOf(st).licence])}</em></a>`).join("\n")}
+    </div>` : ""}
 ${askedAnyway()}
 ${SUB_CTA}`;
   // The freshest date across the states listed: the hub is only as current as
@@ -457,7 +469,7 @@ ${SUB_CTA}`;
       a: rows.length
         ? `${rows.map(({ st }) => st.name).join(", ")}. Where a state applies the same `
           + `requirement to every trade, its own page says so once.`
-        : `None on record yet.` },
+        : `None. These states apply their general contractor rule to ${trade.label.toLowerCase()} work. Each state's page says what that is.` },
     DOCS_QA,
   ];
   return page({ chrome, title, faq, modified,
@@ -472,8 +484,9 @@ ${SUB_CTA}`;
 // ---- the index ----------------------------------------------------------
 
 export function indexPage({ chrome, states, trades, today }) {
-  const hubs = trades.filter((t) =>
-    states.filter((st) => earnsPage(st, t.id, { today }).ok).length > 1);
+  const listed = byName(states);
+  const specific = (t) => states.filter((st) => stateEarnsPage(st, { today }).ok
+    && earnsPage(st, t.id, { today }).ok).length;
   const body = `
     <h1>Contractor licensing, by state and trade</h1>
     <p class="lic-sub">What each state actually requires, who administers it, and what a
@@ -483,17 +496,21 @@ export function indexPage({ chrome, states, trades, today }) {
 ${SUB_CTA}
     <h2>By state</h2>
     <div class="lic-grid">
-${states.map((st) => {
+${listed.map((st) => {
     const b = baselineOf(st);
     return `      <a href="${st.code.toLowerCase()}/">${esc(st.name)}<em>${
       esc(LEVEL_LABEL[b.licence])}</em></a>`;
   }).join("\n")}
     </div>
-${hubs.length ? `
+
     <h2>By trade</h2>
     <div class="lic-grid">
-${hubs.map((t) => `      <a href="trade/${t.id}.html">${esc(t.label)}<em>Licensed separately in several states</em></a>`).join("\n")}
-    </div>` : ""}
+${trades.map((t) => {
+    const n = specific(t);
+    return `      <a href="trade/${t.id}.html">${esc(t.label)}<em>${
+      n ? `Its own rule in ${n} state${n === 1 ? "" : "s"}` : "Same rule as other work in every state"}</em></a>`;
+  }).join("\n")}
+    </div>
 
 `;
   // One pair, and only because the answer is a section of the page. The index

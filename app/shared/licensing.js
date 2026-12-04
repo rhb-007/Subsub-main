@@ -140,12 +140,17 @@ export function plan(states = [], trades = [], { today } = {}) {
       else skipped.push({ kind: "trade", state: st.code, trade: tr.id, reason: earns.reason });
     }
   }
-  // A trade hub is worth having once more than one state says something
-  // specific about it -- below that it is a page listing one link.
-  for (const tr of trades) {
-    const n = states.filter((st) => earnsPage(st, tr.id, { today }).ok).length;
-    if (n > 1) pages.push({ kind: "tradeHub", trade: tr.id, states: n });
-    else skipped.push({ kind: "tradeHub", trade: tr.id, reason: "too_few_states" });
+  // Every trade gets a hub, at the owner's word ("add all of the trades SubSub
+  // supports"). A hub lists every published state: the ones with a rule of
+  // their own link to that trade page, and the rest say they follow the
+  // state's general rule and link to the state hub, which says it once. So
+  // it is never a page of one link, and no combination page is invented.
+  if (pages.some((p) => p.kind === "state")) {
+    for (const tr of trades) {
+      const n = states.filter((st) => stateEarnsPage(st, { today }).ok
+        && earnsPage(st, tr.id, { today }).ok).length;
+      pages.push({ kind: "tradeHub", trade: tr.id, states: n });
+    }
   }
   return { pages, skipped };
 }

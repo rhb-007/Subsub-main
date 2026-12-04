@@ -18264,6 +18264,22 @@ refactor.
   changed together: `SKIN_CSS`'s `:root`, `DARK_TOKENS` and `.pf-top` in
   `App.tsx`, and the token block at the top of `site-skin.css`.
 
+- **THE SIGN-IN CARDS ARE SQUARE, AND THE LICENSING REFERENCE IS SITE WIDTH,
+  A TO Z, WITH A PAGE FOR EVERY TRADE.** Reported with SubSub's and
+  Outerhome's sign-in pages still on 18px corners: `squareCorners` takes 4px
+  to 16px, so `.login-card` (18px) was skipped as if it were a pill. The skin
+  sets it to 3px with no shadow, and the logo tile too. `test:loginlogo`
+  reads the radius on both pages; dropping the rule fails two.
+
+  **Licensing:** `.lic-wrap` is `var(--max)` (1180px), the rest of the
+  site's width, not 720px. States are listed by name on the index and on every
+  trade hub, so District of Columbia sits under D. **Every trade in
+  `TRADES` now has a hub**, at the owner's word, which reverses "a trade hub
+  needs more than one state". A hub lists the states with a rule of their own
+  (linking to that trade page) and then every other state, which applies its
+  general rule (linking to the state hub). So no hub is one link and no
+  combination page is invented. The index's By trade section lists all 29.
+
 ## Working here
 
 - The app is `app/` (Vite + React, one large `App.tsx`), the API is

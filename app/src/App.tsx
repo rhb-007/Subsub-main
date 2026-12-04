@@ -60149,6 +60149,10 @@ const SKIN_CSS = `
    on specificity, hence the flag, kept to these two fields. */
 .pf-root .fbar .fbar-sel select,.pf-root .fbar .fbar-q input{border:0 !important;background:transparent !important;
   box-shadow:none !important;min-height:40px;padding-left:4px}
+/* Sign-in cards: 18px sits above the radius squareCorners takes, so the card
+   is squared here, with a hairline instead of the soft shadow. */
+.login-card{border-radius:3px;box-shadow:none}
+.login-logo{border-radius:3px}
 `;
 const DARK_TOKENS = `:root[data-theme="dark"]{color-scheme:dark;--paper:#0b1118;--card:#131b24;
   --ink:#e8edf2;--ink-soft:#93a1b0;--line:#26313d;--brand:#4fae80;--brand-dk:#6cc095;

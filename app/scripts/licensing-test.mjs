@@ -93,11 +93,11 @@ console.log("\n-- the plan, over a whole dataset --");
   t.ck("the unverified state is skipped entirely",
     !pages.some((p) => p.state === "CC"), JSON.stringify(pages.filter((p) => p.state === "CC")));
   t.ck("three trade pages", kinds.trade === 3, JSON.stringify(kinds));
-  // A hub listing one link is not a hub.
-  t.ck("electrical earns a hub, being in two states", kinds.tradeHub === 1, JSON.stringify(kinds));
-  t.ck("plumbing does not, being in one",
-    skipped.some((s) => s.kind === "tradeHub" && s.trade === "plumbing"
-      && s.reason === "too_few_states"));
+  // Every trade gets a hub, listing the states with their own rule and the rest.
+  t.ck("every trade earns a hub", kinds.tradeHub === TRADES.length, JSON.stringify(kinds));
+  t.ck("a hub counts only the states with a rule of their own",
+    pages.find((p) => p.kind === "tradeHub" && p.trade === "electrical")?.states === 2
+    && pages.find((p) => p.kind === "tradeHub" && p.trade === "plumbing")?.states === 1);
   t.ck("and every skip says why",
     skipped.every((s) => !!s.reason), JSON.stringify(skipped.filter((s) => !s.reason)));
 
