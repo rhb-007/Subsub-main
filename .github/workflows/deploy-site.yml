@@ -38,6 +38,7 @@ on:
       - "*.webp"
       - "*.ico"
       - "*.svg"
+      - "*.css"
       - "*.webmanifest"
       - "robots.txt"
       - "sitemap.xml"
