@@ -1008,7 +1008,7 @@ export const api = {
     const blob = await res.blob();
     return { url: URL.createObjectURL(blob), type: blob.type || "" };
   },
-  myPassport: () => request("/my-passport"),
+  myPassport: (companyId) => request(companyId ? `/my-passport?companyId=${encodeURIComponent(companyId)}` : "/my-passport"),
   saveMyPassport: (patch) => request("/my-passport", { method: "PUT", body: JSON.stringify(patch) }),
   linkBbb: (url) => request("/my-passport/bbb", { method: "PUT", body: JSON.stringify({ url }) }),
   unlinkBbb: () => request("/my-passport/bbb", { method: "DELETE" }),

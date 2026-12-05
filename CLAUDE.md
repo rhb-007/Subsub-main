@@ -18416,6 +18416,21 @@ refactor.
   **Still open:** reading reviews from and posting replies to each platform,
   once each grants SubSub partner access; Birdeye's own review campaigns.
 
+- **VIEW AS A CONTRACTOR SEAT READS THAT CONTRACTOR'S COMPANY AND PASSPORT,
+  AND A BROWSER TEST NOW PROVES IT.** Reported a third time with View as on
+  King of Kings: every document *Not added* and *0 of 5 ready* after all of
+  them were verified. Under View as every request is still the admin's, so the
+  seat's set-up card and pack card asked `/api/my-company` about OUTERHOME's own
+  company. The fix shipped earlier (`?companyId=`) was right on the server and
+  had never been driven in a browser; `GET /api/my-passport` had the same hole,
+  so the Passport steps read Outerhome's Passport too. It now takes `companyId`
+  on the same rule (admin or pm, a company this account engages, not ended,
+  read only), and the card passes it while previewing. `test:viewasui` views as
+  a contractor seat and reads which company each request names and what the
+  cards draw; asking without the company reproduces the screenshot (five
+  failures). `test:viewascompany` pins the server side. **If the old screen
+  still shows, reload the page**: a tab left open keeps the build it loaded.
+
 ## Working here
 
 - The app is `app/` (Vite + React, one large `App.tsx`), the API is

@@ -29,10 +29,36 @@ const USERS = [
     subId: null, propertyIds: [], unit: null, hasLogin: true, inviteSentAt: null, hasAvatar: false },
   { id: "usr_p", name: "Pat Lee", email: "pat@outerhome.co", phone: null, role: "pm",
     subId: null, propertyIds: [], unit: null, hasLogin: true, inviteSentAt: null, hasAvatar: false },
+  { id: "usr_a", name: "Adan Santiago Hernandez", email: "adan@kok.test", phone: null, role: "contractor",
+    subId: "cmp_kok", propertyIds: [], unit: null, hasLogin: true, inviteSentAt: null, hasAvatar: false },
 ];
+const KOK = {
+  engagedAs: "subcontractor", id: "cmp_kok", company: "King of Kings General Contractor, LLC", engagementId: "en_kok",
+  accountId: "acc_x", contact: "Adan", email: "adan@kok.test", phone: "555-0100",
+  categories: ["roofing"], caps: [], crews: [], propertyIds: [], zips: [], notify: {}, rating: null,
+  bond: true, insurance: true, contract: false, w9: true, hasPortal: true, answersForItself: true,
+  license: "KINGOKG123AB", ubi: "604123456", licenseCheck: null, state: "WA", available: true,
+  unavailableDays: [], docReview: {}, coverage: {}, autoSchedule: false,
+};
+// What the server answers when the card names King of Kings, and what it
+// answers when it names nobody (the admin's own account, Outerhome).
+const KOK_CO = { companyId: "cmp_kok", company: KOK.company, state: "WA", license: "KINGOKG123AB", ubi: "604123456",
+  docs: { insurance: { fileName: "coi.pdf", expiresOn: "2027-09-28" }, bond: { fileName: "bond.pdf" }, w9: { fileName: "w9.pdf" } },
+  crews: [{ id: "c1", name: "Crew 1", people: 3, available: true, unavailableDays: [] }], sharesSent: 1,
+  coverage: { mode: "cities", cities: [], radii: [] }, findable: true, openToHire: true };
+const OWN_CO = { companyId: "cmp_own_x", company: "Outerhome", state: "WA", license: "", ubi: "", docs: {}, crews: [], sharesSent: 0,
+  coverage: { mode: "cities", cities: [], radii: [] }, findable: false, openToHire: true };
+const pass = (name, published) => ({ passport: { slug: "x", published }, preview: { name, city: "Tacoma", state: "WA",
+  trades: ["roofing"], foundedYear: 2010, about: "Roofs.", area: "Tacoma" }, photos: [{ id: "p1" }], access: [], wallet: false, bbb: null });
+const asked = [];
 
 const web = serveApp({ dir: OUT, port: WEB });
-const api = serveApi({ port: API, routes: (path) => {
+const api = serveApi({ port: API, routes: (path, method, body, headers, url) => {
+  const q = new URL(url, "http://x").searchParams.get("companyId");
+  if (path === "/api/my-company") { asked.push(`company:${q}`); return [200, q === "cmp_kok" ? KOK_CO : OWN_CO]; }
+  if (path === "/api/my-passport") { asked.push(`passport:${q}`); return [200, q === "cmp_kok" ? pass(KOK.company, true) : pass("Outerhome", false)]; }
+  if (path === "/api/subs") return [200, [KOK]];
+  if (path === "/api/my-work") return [200, { work: [] }];
   if (path.startsWith("/api/account-by-subdomain/")) return [200, ACCOUNT];
   if (path === "/api/account") return [200, ACCOUNT];
   if (path === "/api/account-users") return [200, USERS];
@@ -72,6 +98,29 @@ try {
   t.ck("Back takes the banner away", !(await page.$("[data-viewas]")));
   t.ck("and lands back on My account, where they left", !!(await page.$(".login-as-btn")));
   t.ck("nothing crashed", crashes.length === 0, crashes.join(" | "));
+
+  // View as a CONTRACTOR seat. The request is still the admin's, so the set-up
+  // card and the pack card have to name King of Kings, or they read Outerhome's
+  // own company and show his documents as never added -- the report.
+  await page.evaluate(() => [...document.querySelectorAll("button")].find((b) => b.innerText.trim() === "Users")?.click());
+  await wait(800);
+  asked.length = 0;
+  await page.evaluate(() => [...document.querySelectorAll(".user-row")].find((r) => /Adan Santiago/.test(r.innerText))
+    ?.querySelector(".login-as-btn")?.click());
+  await wait(2500);
+  const seen = await page.evaluate(() => ({
+    card: !!document.querySelector(".gs-card"),
+    left: [...document.querySelectorAll(".gs-step")].filter((li) => !li.classList.contains("done"))
+      .map((li) => li.querySelector("b")?.innerText.trim()),
+    pack: document.querySelector(".cpack")?.innerText.replace(/\s+/g, " ") || "",
+  }));
+  t.ck("the contractor's dashboard is drawn (the pack card is there)", !!seen.pack, JSON.stringify(seen));
+  t.ck("with nothing left, Get set up is not drawn at all", !seen.card, JSON.stringify(seen.left));
+  t.ck("it asks about King of Kings' company", asked.includes("company:cmp_kok") && !asked.includes("company:null"), JSON.stringify(asked));
+  t.ck("and King of Kings' Passport, not Outerhome's", asked.includes("passport:cmp_kok") && !asked.includes("passport:null"), JSON.stringify(asked));
+  t.ck("his documents, license, UBI, crews and Passport read done",
+    !seen.left.some((x) => /insurance|surety|W-9|license|UBI|crews|Passport/.test(x || "")), JSON.stringify(seen.left));
+  t.ck("the pack card reads ready, not Not added", !/Not added/.test(seen.pack) && /Everything is on file/.test(seen.pack), seen.pack.slice(0, 300));
   await ctx.close();
 } finally {
   await browser.close();

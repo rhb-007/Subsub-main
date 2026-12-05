@@ -378,7 +378,8 @@
     "test:seatsetup": "node --no-warnings scripts/seat-setup-ui-test.mjs",
     "test:siteskin": "node --no-warnings scripts/site-skin-test.mjs",
     "test:reviews": "node --no-warnings scripts/reviews-test.mjs",
-    "test:reviewsui": "node --no-warnings scripts/reviews-ui-test.mjs"
+    "test:reviewsui": "node --no-warnings scripts/reviews-ui-test.mjs",
+    "test:viewascompany": "node --no-warnings scripts/viewas-company-test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.116.0",

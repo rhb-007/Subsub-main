@@ -22094,7 +22094,20 @@ const accessRowToJs = (r) => ({
 });
 
 app.get("/api/my-passport", requireRole("admin", "pm", "contractor"), async (c) => {
-  const who = await passportCompany(c);
+  // VIEW AS, the same rule /api/my-company follows: an admin or pm previewing a
+  // contractor seat names that contractor's company, or the seat's set-up card
+  // ticks "Publish your Passport" off the ACCOUNT's own Passport. Read only,
+  // and only for a company this account engages (not ended).
+  const asked = c.req.query("companyId");
+  let who;
+  if (asked) {
+    const { accountId, role } = c.get("auth");
+    if (!["admin", "pm"].includes(role)) return c.json({ error: "not_found" }, 404);
+    const en = await c.env.DB.prepare(`SELECT 1 FROM engagements WHERE account_id = ? AND company_id = ?
+      AND status != 'ended'`).bind(accountId, asked).first();
+    if (!en) return c.json({ error: "not_found" }, 404);
+    who = { companyId: asked };
+  } else who = await passportCompany(c);
   if (who.error === "not_hireable") return c.json({ error: "not_hireable" }, 409);
   if (who.error === "migration_needed") return c.json({ error: "migration_needed", migration: "031_account_company" }, 503);
   if (who.error) return c.json({ error: "forbidden" }, 403);
@@ -22108,7 +22121,7 @@ app.get("/api/my-passport", requireRole("admin", "pm", "contractor"), async (c) 
       WHERE pa.company_id = ?
       ORDER BY CASE pa.status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END, pa.requested_at DESC
       LIMIT 100`).bind(who.companyId).all();
-  return c.json({ passport: passportRowToJs(row), preview,
+  return c.json({ passport: passportRowToJs(row), companyId: who.companyId, preview,
     // Whether the Add to Apple Wallet button can work. Only the Worker holds
     // the signing certificate, so only the Worker can say.
     wallet: walletConfigured(c.env),

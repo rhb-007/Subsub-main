@@ -27233,7 +27233,7 @@ function UniformAdmin({ orders, subs, onDecide, words = { one: "contractor", One
 // is a job with nobody to give it to.
 function GettingStarted({ accountId, trades, subs, jobs, subLimit, onGoAccount, onInvite, onAddSub, onNewJob, onGoContractors, properties, onAddProperty,
   hireable = false, myCompany = null, onGoCompany, kind = null, onGoDocs = null,
-  onGoCrews = null, onGoPassport = null,
+  onGoCrews = null, onGoPassport = null, passportCompanyId = null,
   words = { one: "contractor", One: "Contractor", many: "contractors", Many: "Contractors" } }) {
   const key = `subsub.gs.${accountId}`;
   const [hidden, setHidden] = useState(() => {
@@ -27264,9 +27264,11 @@ function GettingStarted({ accountId, trades, subs, jobs, subLimit, onGoAccount, 
   useEffect(() => {
     if (!sub || !onGoPassport) return undefined;
     let live = true;
-    api.myPassport().then((d) => { if (live) setPass(d); }).catch(() => { if (live) setPass(false); });
+    // Under View as the request is the admin's, so it names the seat's company,
+    // or "Publish your Passport" would be ticked off the account's own.
+    api.myPassport(passportCompanyId || undefined).then((d) => { if (live) setPass(d); }).catch(() => { if (live) setPass(false); });
     return () => { live = false; };
-  }, [sub, accountId, onGoPassport]);
+  }, [sub, accountId, onGoPassport, passportCompanyId]);
   const myDocs = (myCompany && myCompany.docs) || {};
   // One row per thing, because "add your compliance pack -- 2 of 4" does not
   // say which two, and the two it does not name are the whole task. A list
@@ -41282,7 +41284,8 @@ function ContractorPortal({ weather = null, sub, jobs, pane, mine, elsewhere = [
                 hireable myCompany={seatCo} kind="subcontractor"
                 onGoCompany={() => setLicOpen(true)} onGoDocs={onGoDocs}
                 onGoCrews={onGoPane ? () => onGoPane("crews") : null}
-                onGoPassport={onGoPane ? () => onGoPane("passport") : null} />
+                onGoPassport={onGoPane ? () => onGoPane("passport") : null}
+                passportCompanyId={previewing ? sub.id : null} />
               <CompliancePack company={seatCo} onManage={onGoDocs}
                 onAddField={() => setLicOpen(true)} onReload={reloadSeatCo} />
             </div>
