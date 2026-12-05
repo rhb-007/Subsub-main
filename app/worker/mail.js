@@ -1718,7 +1718,7 @@ ${link}`;
 function reviewRequestEmailRaw({ firstName, account, link }) {
   const text = `Hi ${firstName || "there"},
 
-Thank you for choosing ${account?.name || "us"}. If you have a minute, would you leave us a review? It helps neighbors find us.
+Thank you for choosing ${account?.name || "us"}. If you have a minute, would you leave us a review on whichever site you use? It helps neighbors find us.
 
 ${link}
 

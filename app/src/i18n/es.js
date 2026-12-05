@@ -1584,4 +1584,10 @@ export default {
   "Markets are part of the SubSub CRM, which comes with Scale.": "Los mercados son parte del CRM de SubSub, que viene con Scale.",
   "No W-9 yet?": "¿Aún no tiene un W-9?",
   ", fill it in and upload it above.": ", llénelo y súbalo arriba.",
+  "Your markets, by ZIP or town. You're matched to jobs inside them.": "Sus mercados, por código postal o ciudad. Se le asignan trabajos dentro de ellos.",
+  "Setting up your markets…": "Preparando sus mercados…",
+  "Your older coverage is now markets below. Check each one and take out anything you don't cover.": "Su cobertura anterior ahora son los mercados de abajo. Revise cada uno y quite lo que no cubra.",
+  "Market name": "Nombre del mercado",
+  "Save market": "Guardar mercado",
+  "No markets yet, so you won't be matched to any jobs. Add one.": "Aún no tiene mercados, así que no se le asignará ningún trabajo. Agregue uno.",
 };

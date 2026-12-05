@@ -45,6 +45,7 @@ import {
   Shuffle, Percent, SlidersHorizontal, Image as ImageIcon, Server,
 } from "lucide-react";
 import { api, getAuth, setAuth, clearAuth, clearStoredAuth, hasStoredAuth, logoUrl, API_BASE, IMPERSONATION_LAPSED } from "./lib/api";
+import { reviewMetrics, platformLabel, invitePlatforms, reviewErrText as custReviewErrText, reviewPathToken } from "../shared/reviews.js";
 import { inPool, shrinkPhoto } from "./lib/photoshrink.js";
 import { withDark } from "./lib/darkcss.js";
 import { useTheme } from "./lib/theme.js";
@@ -2488,6 +2489,9 @@ export default function SubSub() {
   // 113. A proposal a homeowner signs: /proposal/<token>, read the same way.
   const [proposalToken] = useState(() =>
     typeof window === "undefined" ? null : proposalPathToken(window.location.pathname));
+  // 118. A review invitation, /review/<token>, read the same way.
+  const [reviewToken] = useState(() =>
+    typeof window === "undefined" ? null : reviewPathToken(window.location.pathname));
   // 077. A Sub Passport, /p/<slug>: the same kind of path, printed on a decal
   // and read off a QR code.
   const [passportSlug] = useState(() =>
@@ -6499,6 +6503,14 @@ export default function SubSub() {
   // Above the logged-in gate for the pack's reason: somebody opened a link to
   // read a work order, and the page is the same whether or not they are signed
   // in -- the Worker decides whether the company can still be claimed.
+  if (reviewToken) {
+    return (
+      <div className="ss-root">
+        <style>{CSS}</style>
+        <ReviewInvitePage token={reviewToken} />
+      </div>
+    );
+  }
   if (proposalToken) {
     return (
       <div className="ss-root">
@@ -30973,11 +30985,11 @@ function ApptStatusChip({ status }) {
 // pages a call needs and nothing else: dashboard, leads, appointments and the
 // calendar. Their follow-ups are on their dashboard.
 const CRM_NAV = [["dashboard", "Dashboard"], ["inbox", "Inbox"], ["leads", "Leads"], ["appointments", "Appointments"], ["calendar", "Calendar"], ["followups", "Follow-ups"],
-  ["reports", "Reports"], ["setup", "Setup"]];
+  ["reports", "Reports"], ["reviews", "Reviews"], ["setup", "Setup"]];
 const CRM_PANES = CRM_NAV.map(([id]) => id);
 const CALLCENTER_PANES = ["dashboard", "leads", "appointments", "calendar"];
 const crmNavFor = (role) => CRM_NAV.filter(([id]) => (role === "callcenter" ? CALLCENTER_PANES.includes(id)
-  : id === "setup" ? ["admin", "pm"].includes(role) : true));
+  : id === "setup" || id === "reviews" ? ["admin", "pm"].includes(role) : true));
 
 function LeadStageChip({ stage }) {
   return <span className={`tn-chip lead-st lead-st-${stage}`} data-stage={stage}>{stageTerm(stage)}</span>;
@@ -31026,6 +31038,7 @@ function AppointmentsView({ role, meId = null, ask = null, onAskUsed, onConvert,
   const marketsCtx = useMemo(() => ({ markets: marketData?.markets || [], ready: !!marketData,
     migration: marketData?.migration || null, reload: loadMarkets }), [marketData]);
   const [marketAdd, setMarketAdd] = useState(0);
+  const [reviewAdd, setReviewAdd] = useState(0);
   const [flow, setFlow] = useState(null);         // null | "new" | appointment
   const [flowLead, setFlowLead] = useState(null); // a lead being booked
   const [open, setOpen] = useState(null);         // an appointment id
@@ -31117,7 +31130,7 @@ function AppointmentsView({ role, meId = null, ask = null, onAskUsed, onConvert,
   const upsertLead = (l) => setLeadData((d) => ({ ...(d || {}), leads: [l, ...((d?.leads) || []).filter((x) => x.id !== l.id)] }));
   const goLeads = (stage = "") => { setLeadStage(stage); setPane("leads"); };
   const titles = { dashboard: "CRM", inbox: "Inbox", leads: "Leads", appointments: "Appointments", calendar: "Calendar", followups: "Follow-ups",
-    reports: "Reports", markets: "Markets", setup: "Setup" };
+    reports: "Reports", reviews: "Reviews", markets: "Markets", setup: "Setup" };
   const caller = role === "callcenter";
   const [calDay, setCalDay] = useState("");
   const leadsReady = !!leadData && !leadData.migration && !leadData.failed;
@@ -31143,6 +31156,7 @@ function AppointmentsView({ role, meId = null, ask = null, onAskUsed, onConvert,
             <PhoneCall size={16} /> New appointment</button>)
         : pane === "followups" ? <button className="btn-solid" data-add-followup onClick={() => setFuForm(true)}><Plus size={16} /> Add a follow-up</button>
         : pane === "reports" ? <button className="btn-solid" data-update-report onClick={() => setUpdating(true)}><Pencil size={16} /> Update report</button>
+        : pane === "reviews" ? <button className="btn-solid" data-record-review onClick={() => setReviewAdd((n) => n + 1)}><Star size={16} /> Record a review</button>
         : pane === "markets" ? <button className="btn-solid" data-add-market onClick={() => setMarketAdd((n) => n + 1)}><Plus size={16} /> Add a market</button>
         : null}
   </>);
@@ -31164,6 +31178,7 @@ function AppointmentsView({ role, meId = null, ask = null, onAskUsed, onConvert,
             : pane === "followups" ? "What is owed to each homeowner, and when."
             : pane === "reports" ? "What is in the pipeline, who is closing, where sales come from and why estimates are lost."
             : pane === "setup" ? "How your CRM sends, routes and records."
+            : pane === "reviews" ? "Ask happy customers for reviews, see every rating in one place, and reply to each one."
             : pane === "markets" ? "Where you sell, and which services you offer in each place."
             : sales ? "Homeowners booked for an estimate, what was said to them, and what is owed next. Turn a sale into a job."
             : "Book homeowners for a free estimate on inbound and outbound calls, and keep up with their follow-ups."}>
@@ -31222,6 +31237,7 @@ function AppointmentsView({ role, meId = null, ask = null, onAskUsed, onConvert,
       )}
       {pane === "reports" && role !== "callcenter" && <CrmCommissions role={role} />}
       {pane === "markets" && ["admin", "pm"].includes(role) && <CrmMarkets adding={marketAdd} />}
+      {pane === "reviews" && ["admin", "pm"].includes(role) && <CrmReviews adding={reviewAdd} />}
       {pane === "setup" && ["admin", "pm"].includes(role) && (
         <CrmSetup lib={lib} onReload={loadLib} subdomain={subdomain} accountName={accountName} theme={theme} owners={leadData?.owners || []} />
       )}
@@ -32181,6 +32197,7 @@ function LeadDetail({ lead, role, owners, apptById = {}, onSaved, onOpenAppt, on
       <SaleProgress lead={lead} estimates={estimates} appts={appts} sales={sales} onBook={onBook}
         onWrite={() => { setTab("proposals"); setWriteNew((n) => n + 1); }} onOpenEstimates={() => setTab("proposals")}
         onConvert={onConvertEstimate} onConvertAppt={onConvertAppt} onOpenJob={onOpenJob} />
+      {hasSale && ["admin", "pm"].includes(role) && <LeadReviewAsk lead={lead} />}
       <section className="appt-sec lead-stage-sec">
       <h4>Stage</h4>
       <div className="lead-stages" role="group" aria-label="Stage" data-lead-stages>
@@ -34729,6 +34746,289 @@ function CustomFieldsSetup({ fields, busy, onSave }) {
 }
 
 // 14. Commission per sales manager, on Reports.
+// ---------------------------------------------------------------------------
+// 118. REVIEWS. shared/reviews.js holds the rules. The platforms' own APIs need
+// partner approval SubSub does not have yet, so each platform is a link the
+// account pastes, and its API connection says Coming soon rather than offering
+// a switch that changes nothing. Reviews are recorded here by hand, a reply is
+// drafted for each one, and the office copies it onto the platform.
+// ---------------------------------------------------------------------------
+const reviewStars = (n) => "★★★★★".slice(0, n) + "☆☆☆☆☆".slice(0, 5 - n);
+function ReviewStarsPick({ value, onChange }) {
+  return (
+    <div className="rv-pick" role="radiogroup" aria-label="Rating" data-review-stars>
+      {[1, 2, 3, 4, 5].map((n) => (
+        <button key={n} type="button" role="radio" aria-checked={value === n} aria-label={`${n} star${n === 1 ? "" : "s"}`}
+          className={`rv-pick-star ${n <= value ? "on" : ""}`} data-star={n} onClick={() => onChange(n)}><Star size={20} fill={n <= value ? "currentColor" : "none"} /></button>
+      ))}
+    </div>
+  );
+}
+
+function ReviewForm({ platforms, onSaved, onCancel }) {
+  const [f, setF] = useState({ platform: platforms[0]?.id || "google", rating: 0, author: "", body: "", reviewedOn: dayKey(new Date()) });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  const save = async () => {
+    setBusy(true); setErr(null);
+    try { const r = await api.addReview(f); onSaved(r.review); }
+    catch (e) { setErr(e); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="lc-form rv-form" data-review-form>
+      <div className="rv-form-grid">
+        <label className="fld">Where it was posted
+          <select value={f.platform} data-review-platform onChange={(e) => setF({ ...f, platform: e.target.value })}>
+            {platforms.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+            <option value="other">Somewhere else</option>
+          </select></label>
+        <label className="fld">Posted on<input type="date" value={f.reviewedOn} max={dayKey(new Date())} data-review-date
+          onChange={(e) => setF({ ...f, reviewedOn: e.target.value })} /></label>
+      </div>
+      <div className="appt-q-label">Rating</div>
+      <ReviewStarsPick value={f.rating} onChange={(rating) => setF({ ...f, rating })} />
+      <label className="fld">Their name, as shown<input value={f.author} data-review-author placeholder="Dana P." onChange={(e) => setF({ ...f, author: e.target.value })} /></label>
+      <label className="fld">What they wrote<textarea rows={4} value={f.body} data-review-body onChange={(e) => setF({ ...f, body: e.target.value })} /></label>
+      {err && <p className="form-err" role="alert">{custReviewErrText(err)}</p>}
+      <div className="form-actions">
+        <button className="btn-ghost" onClick={onCancel}>Cancel</button>
+        <button className="btn-solid" data-review-save disabled={busy || !f.rating} onClick={save}>{busy ? "Saving…" : "Save review"}</button>
+      </div>
+    </div>
+  );
+}
+
+function ReviewCard({ review, links, aiDrafts, onChange, onRemove }) {
+  const [text, setText] = useState(review.response || "");
+  const [busy, setBusy] = useState("");
+  const [err, setErr] = useState(null);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => { setText(review.response || ""); }, [review.response]);
+  const act = async (what, fn) => {
+    setBusy(what); setErr(null);
+    try { await fn(); } catch (e) { setErr(e); } finally { setBusy(""); }
+  };
+  const draft = () => act("draft", async () => { const r = await api.draftReviewReply(review.id); setText(r.reply);
+    onChange({ ...review, response: r.reply, responseStatus: r.stored ? "draft" : review.responseStatus }); });
+  const saveText = () => act("save", async () => onChange((await api.patchReview(review.id, { response: text, responseStatus: review.responseStatus === "posted" ? "posted" : "draft" })).review));
+  const posted = (on) => act("posted", async () => onChange((await api.patchReview(review.id, { response: text, responseStatus: on ? "posted" : "draft" })).review));
+  const copy = async () => { try { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 1800); } catch { /* the text is on screen */ } };
+  const where = links[review.platform] || review.url;
+  const low = review.rating <= 3;
+  return (
+    <li className={`rv-card ${low ? "low" : ""}`} data-review={review.id}>
+      <div className="rv-card-head">
+        <span className={`rv-plat rv-plat-${review.platform}`}>{platformLabel(review.platform)}</span>
+        <span className="rv-stars" aria-label={`${review.rating} out of 5 stars`}>{reviewStars(review.rating)}</span>
+        <span className="rv-meta">{review.author || "Anonymous"} · {niceDay(review.reviewedOn)}</span>
+        <span className={`tn-chip ${review.responseStatus === "posted" ? "ok" : review.responseStatus === "draft" ? "warn" : ""}`} data-review-status>
+          {review.responseStatus === "posted" ? "Replied" : review.responseStatus === "draft" ? "Reply drafted" : "No reply yet"}</span>
+        <button className="icon-btn rv-del" aria-label="Remove this review" title="Remove" onClick={() => onRemove(review)}><Trash2 size={14} /></button>
+      </div>
+      {review.body ? <p className="rv-body">{review.body}</p> : <p className="rv-body rv-none">A star rating with no words.</p>}
+      <div className="rv-reply">
+        <div className="appt-q-label">Your reply</div>
+        <textarea rows={4} value={text} data-review-reply onChange={(e) => setText(e.target.value)}
+          placeholder={aiDrafts ? "Press Draft a reply, or write your own." : "Write your reply."} />
+        <div className="rv-reply-acts">
+          {aiDrafts && <button className="btn-ghost" data-review-draft disabled={!!busy} onClick={draft}><Sparkles size={14} /> {busy === "draft" ? "Drafting…" : text ? "Draft again" : "Draft a reply"}</button>}
+          <button className="btn-ghost" disabled={!!busy || text === (review.response || "")} onClick={saveText}>{busy === "save" ? "Saving…" : "Save"}</button>
+          <button className="btn-ghost" disabled={!text} onClick={copy}><Copy size={14} /> {copied ? "Copied" : "Copy"}</button>
+          {where && <a className="btn-ghost" href={where} target="_blank" rel="noopener noreferrer"><ExternalLink size={14} /> Open {platformLabel(review.platform)}</a>}
+          {review.responseStatus === "posted"
+            ? <button className="link-btn" disabled={!!busy} onClick={() => posted(false)}>Not posted after all</button>
+            : <button className="btn-solid" data-review-posted disabled={!!busy || !text} onClick={() => posted(true)}><Check size={14} /> I posted it</button>}
+        </div>
+        <p className="fld-note">{low ? "Read it before posting: a reply to a low rating is the one people judge you by. " : ""}SubSub doesn't post replies for you yet; paste it on {platformLabel(review.platform)}, then mark it posted.</p>
+        {err && <p className="form-err" role="alert">{custReviewErrText(err)}</p>}
+      </div>
+    </li>
+  );
+}
+
+function ReviewLinksPanel({ platforms, links, legacyUrl, onSaved }) {
+  const [f, setF] = useState(() => Object.fromEntries(platforms.map((p) => [p.id, links[p.id] || ""])));
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState(null);
+  const dirty = platforms.some((p) => (f[p.id] || "") !== (links[p.id] || ""));
+  const save = async () => {
+    setBusy(true); setNote(null);
+    try { const r = await api.saveReviewLinks(f); onSaved(r.links); setNote({ ok: true, text: "Saved." }); }
+    catch (e) { setNote({ ok: false, text: e?.body?.platform ? `${platformLabel(e.body.platform)}: ${custReviewErrText(e)}` : custReviewErrText(e) }); }
+    finally { setBusy(false); }
+  };
+  return (
+    <section className="crm-card rv-links" data-review-links>
+      <h3>Where your reviews live</h3>
+      <p className="panel-note">Invitations offer every site below that has a link, to every customer, with no rating asked first. Yelp is never in an invitation.</p>
+      <ul className="rv-link-list">
+        {platforms.map((p) => (
+          <li key={p.id} className="rv-link-row" data-review-link={p.id}>
+            <div className="rv-link-top">
+              <b>{p.label}</b>
+              {!p.invite && <span className="tn-chip">Dashboard only</span>}
+              <span className="tn-chip rv-api" title={`Reading reviews and posting replies needs the ${p.api}, which SubSub is applying for.`}>API connection · Coming soon</span>
+            </div>
+            <input value={f[p.id]} data-review-link-input={p.id} placeholder={`https://…`} aria-label={`${p.label} link`}
+              onChange={(e) => setF({ ...f, [p.id]: e.target.value })} />
+            <span className="fld-note">{p.hint}</span>
+          </li>
+        ))}
+      </ul>
+      {legacyUrl && <p className="fld-note">Your older review link from Setup → Reviews ({legacyUrl}) is offered too until it matches one of these.</p>}
+      <div className="panel-actions">
+        {note ? <span className={note.ok ? "zipfill-ok" : "form-err"} role={note.ok ? "status" : "alert"}>{note.text}</span> : <span />}
+        <button className="btn-solid" data-review-links-save disabled={busy || !dirty} onClick={save}>{busy ? "Saving…" : "Save links"}</button>
+      </div>
+    </section>
+  );
+}
+
+function CrmReviews({ adding = 0 }) {
+  const [d, setD] = useState(null);
+  const [err, setErr] = useState(null);
+  const [form, setForm] = useState(false);
+  const [removing, setRemoving] = useState(null);
+  const [filter, setFilter] = useState("all");
+  const load = async () => { try { setD(await api.reviews()); setErr(null); } catch (e) { setErr(e); } };
+  useEffect(() => { load(); }, []);
+  useEffect(() => { if (adding) setForm(true); }, [adding]);
+  if (err) return <p className="form-err" role="alert">{custReviewErrText(err)} <button className="link-btn" onClick={load}>Try again</button></p>;
+  if (!d) return <p className="note">Loading…</p>;
+  if (!Array.isArray(d.reviews) || !Array.isArray(d.platforms)) return null;
+  const m = reviewMetrics(d.reviews, d.invites || [], dayKey(new Date()));
+  const setReview = (r) => setD((x) => ({ ...x, reviews: x.reviews.map((y) => (y.id === r.id ? r : y)) }));
+  const shown = d.reviews.filter((r) => filter === "all" ? true : filter === "unanswered" ? r.responseStatus !== "posted"
+    : filter === "low" ? r.rating <= 3 : r.platform === filter);
+  const velocity = m.last30 - m.prior30;
+  const canInvite = invitePlatforms(d.links || {}, d.legacyUrl).length > 0;
+  return (
+    <div className="crm-reviews" data-crm-reviews>
+      <div className="rv-kpis">
+        <div className="rv-kpi" data-rv-avg><span className="rv-kpi-n">{m.avg == null ? "—" : m.avg.toFixed(1)}</span>
+          <span className="rv-kpi-l">Average rating{m.avg != null && <span className="rv-kpi-stars"> {reviewStars(Math.round(m.avg))}</span>}</span></div>
+        <div className="rv-kpi" data-rv-count><span className="rv-kpi-n">{m.count}</span><span className="rv-kpi-l">Reviews recorded</span></div>
+        <div className="rv-kpi" data-rv-velocity><span className="rv-kpi-n">{m.last30}</span>
+          <span className="rv-kpi-l">In the last 30 days{m.prior30 || m.last30 ? <span className={velocity >= 0 ? "rv-up" : "rv-down"}> {velocity >= 0 ? "+" : ""}{velocity} vs the 30 before</span> : null}</span></div>
+        <div className="rv-kpi" data-rv-unanswered><span className="rv-kpi-n">{m.unanswered}</span><span className="rv-kpi-l">Waiting on a reply</span></div>
+        <div className="rv-kpi" data-rv-invites><span className="rv-kpi-n">{m.invites.sent}</span>
+          <span className="rv-kpi-l">Invitations sent{m.invites.sent ? ` · ${m.invites.clicked} clicked (${m.invites.clickRate}%)` : ""}</span></div>
+      </div>
+      {m.byPlatform.length > 0 && (
+        <section className="crm-card rv-by" data-rv-by>
+          <h3>By site</h3>
+          <ul className="rv-by-list">
+            {m.byPlatform.map((p) => (
+              <li key={p.id}><span className={`rv-plat rv-plat-${p.id}`}>{p.label}</span><b>{p.avg.toFixed(1)}</b><span className="rv-stars">{reviewStars(Math.round(p.avg))}</span><span className="rv-meta">{p.count} {p.count === 1 ? "review" : "reviews"}</span></li>
+            ))}
+          </ul>
+          <div className="rv-dist">
+            {m.stars.map((s) => (
+              <div key={s.stars} className="rv-dist-row"><span>{s.stars}★</span>
+                <span className="rv-dist-bar"><span style={{ width: `${m.count ? Math.round((s.count / m.count) * 100) : 0}%` }} /></span><span>{s.count}</span></div>
+            ))}
+          </div>
+        </section>
+      )}
+      <ReviewLinksPanel platforms={d.platforms} links={d.links || {}} legacyUrl={d.legacyUrl}
+        onSaved={(links) => setD((x) => ({ ...x, links }))} />
+      <section className="crm-card rv-how" data-rv-how>
+        <h3>How customers are asked</h3>
+        <p className="panel-note">{canInvite
+          ? "A few days after a sold job is completed, a customer who agreed to email gets one invitation listing the sites above. You can also ask from a customer's lead: Overview → Ask for a review."
+          : "Add a link above (Google, Thumbtack or Birdeye) and customers start getting an invitation a few days after their job is completed."}</p>
+        <p className="fld-note">Each customer writes their own review on each site. SubSub never copies a review from one site to another, which every site forbids.</p>
+      </section>
+      <section className="crm-card" data-rv-list>
+        <div className="rv-list-top">
+          <h3>Reviews</h3>
+          <select value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Show" data-rv-filter>
+            <option value="all">All reviews</option>
+            <option value="unanswered">Waiting on a reply</option>
+            <option value="low">3 stars and under</option>
+            {m.byPlatform.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+          </select>
+        </div>
+        {form && <ReviewForm platforms={d.platforms} onCancel={() => setForm(false)}
+          onSaved={(r) => { setD((x) => ({ ...x, reviews: [r, ...x.reviews] })); setForm(false); }} />}
+        {!d.reviews.length && !form && (
+          <div className="cov-preview market-empty"><Star size={14} /><em>No reviews recorded yet. Press Record a review when one comes in, and draft your reply here.</em></div>
+        )}
+        <ul className="rv-list">
+          {shown.map((r) => <ReviewCard key={r.id} review={r} links={d.links || {}} aiDrafts={!!d.aiDrafts} onChange={setReview} onRemove={setRemoving} />)}
+        </ul>
+        {d.reviews.length > 0 && !shown.length && <p className="note">Nothing matches that.</p>}
+      </section>
+      {removing && (
+        <ConfirmRemove name={`${platformLabel(removing.platform)} review${removing.author ? ` from ${removing.author}` : ""}`} what="review" verb="Remove"
+          consequence="It comes off your dashboard here. Nothing changes on the site it was posted on."
+          onConfirm={async () => { await api.deleteReview(removing.id); setD((x) => ({ ...x, reviews: x.reviews.filter((y) => y.id !== removing.id) })); setRemoving(null); }}
+          onCancel={() => setRemoving(null)} />
+      )}
+    </div>
+  );
+}
+
+// On a lead who bought: ask them for a review, by email (with their yes to
+// email) or as a link the office sends itself.
+function LeadReviewAsk({ lead }) {
+  const [busy, setBusy] = useState("");
+  const [note, setNote] = useState(null);
+  const ask = async (channel) => {
+    setBusy(channel); setNote(null);
+    try {
+      const r = await api.reviewInvite(lead.id, channel);
+      if (channel === "link") {
+        try { await navigator.clipboard.writeText(r.link); setNote({ ok: true, text: `Link copied. Send it to ${lead.firstName || "them"} yourself: ${r.link}` }); }
+        catch { setNote({ ok: true, text: `Send this link to ${lead.firstName || "them"} yourself: ${r.link}` }); }
+      } else setNote(r.emailed ? { ok: true, text: `Asked ${lead.firstName || "them"} for a review by email.` } : { ok: false, text: "The invitation was made but the email didn't go. Try again." });
+    } catch (e) { setNote({ ok: false, text: custReviewErrText(e) }); }
+    finally { setBusy(""); }
+  };
+  return (
+    <section className="appt-sec" data-lead-review-ask>
+      <h4>Ask for a review</h4>
+      <p className="fld-note">One invitation listing every review site you've added, so they pick the one they use.</p>
+      <div className="rv-reply-acts">
+        <button className="btn-solid" data-review-ask-email disabled={!!busy} onClick={() => ask("email")}><Mail size={14} /> {busy === "email" ? "Sending…" : "Email the invitation"}</button>
+        <button className="btn-ghost" data-review-ask-link disabled={!!busy} onClick={() => ask("link")}><Copy size={14} /> {busy === "link" ? "Making…" : "Copy a link to text"}</button>
+      </div>
+      {note && <p className={note.ok ? "zipfill-ok" : "form-err"} role={note.ok ? "status" : "alert"} data-review-ask-note>{note.text}</p>}
+    </section>
+  );
+}
+
+// The homeowner's page, /review/<token>. Neutral: every site, no rating first.
+function ReviewInvitePage({ token }) {
+  const [d, setD] = useState(null);
+  const [err, setErr] = useState(false);
+  useEffect(() => { api.publicReview(token).then(setD).catch(() => setErr(true)); }, [token]);
+  const base = (/^https?:/.test(API_BASE) ? API_BASE : `${window.location.origin}${API_BASE}`).replace(/\/+$/, "");
+  return (
+    <div className="pack-page rv-page" data-review-page>
+      <PackTop />
+      <div className="pack-card rv-page-card">
+        {err ? <p className="note">This link isn't working. It may have been mistyped.</p>
+          : !d ? <p className="note">Loading…</p> : (<>
+            <div className="pack-kicker">A quick review</div>
+            <h1 className="pack-name">{d.firstName ? `Thank you, ${d.firstName}` : "Thank you"}</h1>
+            <p className="pack-lede">{`${d.account.name} would be grateful for a review on whichever site you use. It only takes a minute, and it helps your neighbors find good contractors.`}</p>
+            {d.platforms.length ? (
+              <div className="rv-page-btns">
+                {d.platforms.map((p) => (
+                  <a key={p.id} className={`btn-solid rv-page-btn rv-plat-${p.id}`} data-review-go={p.id}
+                    href={`${base}/public/review/${token}/go/${p.id}`} rel="noopener noreferrer">{p.id === "other" ? "Leave a review" : `Review us on ${p.label}`}</a>
+                ))}
+              </div>
+            ) : <p className="note">{d.account.name} hasn't added a review site yet.</p>}
+          </>)}
+      </div>
+      <p className="pack-foot">Powered by SubSub</p>
+    </div>
+  );
+}
+
 function CrmCommissions({ role }) {
   const [d, setD] = useState(null);
   const [err, setErr] = useState(null);
@@ -43604,7 +43904,8 @@ function MyCoverage({ sub, onSave }) {
   const [err, setErr] = useState(null);
   const [removing, setRemoving] = useState(null);
   const [converted, setConverted] = useState(false);
-  const [skipTaken, setSkipTaken] = useState(true);
+  // Same rule as Where you sell: an area leaves out what another already has.
+  const skipTaken = true;
   const taken = useMemo(() => takenBy(areas, edit?.id || null), [areas, edit?.id]);
   const typed = useTypedZipTowns(edit, setEdit, { taken, skipTaken, areas: true });
   const overlap = edit ? splitZips(edit.zips).filter((z) => taken.zips.has(z)) : [];
@@ -43645,26 +43946,25 @@ function MyCoverage({ sub, onSave }) {
       if (await commit(out)) setConverted(true);
     } catch (e) { setErr(e); setBusy(false); }
   };
+  // The older coverage (named cities or ZIP radii) is turned into markets by
+  // itself, once, rather than behind a box asking somebody to press it.
+  const autoConverted = useRef(false);
+  useEffect(() => {
+    if (legacy && !areas.length && !autoConverted.current) { autoConverted.current = true; convert(); }
+  }, [legacy]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="portal-panel" data-work-areas>
       <h4>{tt("Where you'll work")}</h4>
-      <p className="panel-note">{tt("Your work areas, by ZIP or town. You're matched to jobs inside them.")}</p>
-      {legacy && !areas.length && (
-        <div className="appt-warn work-legacy" role="note" data-work-legacy>
-          <span>{tt("Set the older way: {how}. Turn it into areas to edit it like your markets, with the towns filled in.", { how: coverageLabel(cov) })}</span>
-          <button className="btn-solid" data-work-convert disabled={busy} onClick={convert}>{busy ? tt("Working…") : tt("Turn into areas")}</button>
-        </div>
-      )}
-      {converted && <p className="zipfill-ok" role="status">{tt("Turned into areas. Check each one and take out anything you don't cover.")}</p>}
+      <p className="panel-note">{tt("Your markets, by ZIP or town. You're matched to jobs inside them.")}</p>
+      {legacy && !areas.length && busy && <p className="fld-note" role="status" data-work-legacy>{tt("Setting up your markets…")}</p>}
+      {converted && <p className="zipfill-ok" role="status">{tt("Your older coverage is now markets below. Check each one and take out anything you don't cover.")}</p>}
       <div className="crm-markets">
         {edit && (
           <div className="lc-form market-form" data-area-form>
-            <label className="fld">{tt("Area name")}<input value={edit.name} data-area-name placeholder="North Seattle"
+            <label className="fld">{tt("Market name")}<input value={edit.name} data-area-name placeholder="North Seattle"
               onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></label>
             {taken.zips.size + taken.towns.size > 0 && (
-              <label className="appt-check market-skip" data-area-skip>
-                <input type="checkbox" checked={skipTaken} onChange={(e) => setSkipTaken(e.target.checked)} />
-                {tt("Leave out ZIPs and towns already in another area")}</label>
+              <p className="fld-note market-skip" data-area-skip>{tt("ZIPs and towns already in another market are left out.")}</p>
             )}
             <ZipFill edit={edit} setEdit={setEdit} skipTaken={skipTaken} taken={taken} areas />
             <label className="fld">{tt("ZIP codes")} <span className="fld-note">{tt("separate with commas or spaces")}</span>
@@ -43682,13 +43982,13 @@ function MyCoverage({ sub, onSave }) {
             {err && <p className="form-err" role="alert">{marketErrText(err)}</p>}
             <div className="form-actions">
               <button className="btn-ghost" onClick={() => { setEdit(null); setErr(null); }}>{tt("Cancel")}</button>
-              <button className="btn-solid" data-area-save disabled={busy} onClick={save}>{busy ? tt("Saving…") : edit.id ? tt("Save area") : tt("Add area")}</button>
+              <button className="btn-solid" data-area-save disabled={busy} onClick={save}>{busy ? tt("Saving…") : edit.id ? tt("Save market") : tt("Add market")}</button>
             </div>
           </div>
         )}
         {!edit && err && <p className="form-err" role="alert">{marketErrText(err)}</p>}
         {!areas.length && !edit && !legacy && (
-          <div className="cov-preview market-empty"><Target size={14} /><em>{tt("No work areas yet, so you won't be matched to any jobs. Add one.")}</em></div>
+          <div className="cov-preview market-empty"><Target size={14} /><em>{tt("No markets yet, so you won't be matched to any jobs. Add one.")}</em></div>
         )}
         {areas.length > 0 && (
           <ul className="market-list">
@@ -43704,7 +44004,7 @@ function MyCoverage({ sub, onSave }) {
                   </div>
                   <div className="market-acts">
                     <button className="icon-btn" aria-label={`Edit ${a.name}`} title={tt("Edit")} data-area-edit
-                      onClick={() => { setErr(null); setSkipTaken(true); setEdit(areaToEdit(a)); }}><Pencil size={15} /></button>
+                      onClick={() => { setErr(null); setEdit(areaToEdit(a)); }}><Pencil size={15} /></button>
                     <button className="icon-btn" aria-label={`Delete ${a.name}`} title={tt("Delete")} data-area-delete onClick={() => setRemoving(a)}><Trash2 size={15} /></button>
                   </div>
                 </li>
@@ -43714,14 +44014,14 @@ function MyCoverage({ sub, onSave }) {
         )}
         {!edit && (
           <div className="panel-actions">
-            <span className="panel-count">{tt(areas.length === 1 ? "{n} area" : "{n} areas", { n: areas.length })}</span>
+            <span className="panel-count">{tt(areas.length === 1 ? "{n} market" : "{n} markets", { n: areas.length })}</span>
             <button className="btn-solid" data-add-area disabled={areas.length >= MAX_WORK_AREAS}
-              onClick={() => { setErr(null); setSkipTaken(true); setEdit(areaBlank()); }}><Plus size={15} />{" "}{tt("Add an area")}</button>
+              onClick={() => { setErr(null); setEdit(areaBlank()); }}><Plus size={15} />{" "}{tt("Add a market")}</button>
           </div>
         )}
       </div>
       {removing && (
-        <ConfirmRemove name={removing.name} what="area" verb="Delete"
+        <ConfirmRemove name={removing.name} what="market" verb="Delete"
           consequence={tt("Jobs there won't be matched to you any more. With \"We sell in the same places we work\" on, its market goes too.")}
           onConfirm={async () => { const ok = await commit(areas.filter((x) => x.id !== removing.id)); if (ok) setRemoving(null); }}
           onCancel={() => setRemoving(null)} />
@@ -59820,6 +60120,48 @@ button.job-insp:hover{border-color:#2f5577}
 .routing-reps{display:flex;flex-wrap:wrap;gap:12px;border:1px solid var(--line);border-radius:10px;padding:10px}
 .routing-markets{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
 .crm-plus-setup{display:flex;flex-direction:column;gap:12px;margin-top:12px}
+/* 118. Reviews. */
+.crm-reviews{display:flex;flex-direction:column;gap:16px}
+.rv-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+.rv-kpi{background:var(--card,#fff);border:1px solid var(--line);border-radius:3px;padding:14px 16px;display:flex;flex-direction:column;gap:4px}
+.rv-kpi-n{font-size:28px;font-weight:700;line-height:1.1}
+.rv-kpi-l{font-size:13px;color:var(--ink-soft)}
+.rv-kpi-stars,.rv-stars{color:#e0a100;letter-spacing:1px}
+.rv-up{color:var(--brand)}.rv-down{color:var(--red,#b5442e)}
+.rv-plat{display:inline-flex;align-items:center;font-size:12px;font-weight:700;padding:2px 8px;border-radius:3px;background:var(--paper);border:1px solid var(--line)}
+.rv-by-list{list-style:none;margin:8px 0 12px;padding:0;display:flex;flex-direction:column;gap:8px}
+.rv-by-list li{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.rv-meta{font-size:13px;color:var(--ink-soft)}
+.rv-dist{display:flex;flex-direction:column;gap:4px;max-width:420px}
+.rv-dist-row{display:grid;grid-template-columns:32px 1fr 32px;gap:8px;align-items:center;font-size:13px}
+.rv-dist-bar{height:8px;background:var(--paper);border:1px solid var(--line);border-radius:3px;overflow:hidden}
+.rv-dist-bar span{display:block;height:100%;background:#e0a100}
+.rv-link-list{list-style:none;margin:10px 0;padding:0;display:flex;flex-direction:column;gap:14px}
+.rv-link-row{display:flex;flex-direction:column;gap:6px}
+.rv-link-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.rv-link-row input{min-height:44px;font-size:var(--field-fs,15px);padding:8px 12px;border:1px solid var(--line);border-radius:3px;background:var(--card,#fff);width:100%;box-sizing:border-box}
+.rv-api{opacity:.8}
+.rv-list-top{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.rv-list-top h3{margin:0}
+.rv-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
+.rv-card{border:1px solid var(--line);border-left:3px solid var(--brand);border-radius:3px;padding:14px 16px;background:var(--card,#fff)}
+.rv-card.low{border-left-color:var(--red,#b5442e)}
+.rv-card-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.rv-del{margin-left:auto}
+.rv-body{margin:10px 0;white-space:pre-wrap;line-height:1.5}
+.rv-none{color:var(--ink-soft);font-style:italic}
+.rv-reply textarea{width:100%;box-sizing:border-box;min-height:96px;font-size:var(--field-fs,15px);padding:10px 12px;border:1px solid var(--line);border-radius:3px;background:var(--card,#fff)}
+.rv-reply-acts{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.rv-reply-acts a.btn-ghost{text-decoration:none;display:inline-flex;align-items:center;gap:6px}
+.rv-form{margin-bottom:14px}
+.rv-form-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:560px){.rv-form-grid{grid-template-columns:1fr}}
+.rv-pick{display:flex;gap:4px;margin-bottom:10px}
+.rv-pick-star{background:none;border:0;padding:6px;min-width:40px;min-height:40px;color:var(--ink-soft);cursor:pointer}
+.rv-pick-star.on{color:#e0a100}
+.rv-page-card{text-align:center}
+.rv-page-btns{display:flex;flex-direction:column;gap:10px;margin:18px auto 4px;max-width:340px}
+.rv-page-btn{display:flex;align-items:center;justify-content:center;min-height:48px;text-decoration:none;font-size:16px}
 .crm-commissions{margin-top:14px}
 .comm-top{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 14px}
 .comm-top h3{margin:0}

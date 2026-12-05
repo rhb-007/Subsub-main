@@ -41,6 +41,8 @@ import { validProposal, proposalText, proposalSignBlock, validSignature, PROPOSA
   validClaim, routeLead, cleanTags, validCustomValues, validView, validBulk, mergedLead, MAX_LEAD_FILES,
   LEAD_FILE_KIND_IDS, MAX_IMPORT, REVIEW_DELAY_DAYS, addDays, addMonths, realDay, commissionReport,
   validCrmSettings, DEFAULT_CRM_SETTINGS } from "../shared/crmplus.js";
+import { REVIEW_PLATFORMS, validReviewLinks, validReviewEntry, invitePlatforms, platformLabel, MAX_RESPONSE,
+  REPLY_SCHEMA, RESPONSE_DRAFTS_PER_HOUR, replySystem, replyContext, readReply } from "../shared/reviews.js";
 import { centsText } from "../shared/crmsales.js";
 import { validDeal, optOutBlock, unsubscribeLink, UNSUB_TOKEN_RE, validDnc, BUILTIN_TEMPLATES, isBuiltin,
   validTemplate, validSequence, stepDueAt, sequenceStop, fillTemplate, leadVars, webLeadProblem,
@@ -990,7 +992,7 @@ app.use("/api/*", async (c, next) => {
 // which Where you work uses too; and the integrations' word rules (crm-rules),
 // which are about jobs arriving rather than the CRM. Nothing is deleted on a
 // downgrade: the leads and estimates are there again when the account upgrades.
-const CRM_PATHS = /^\/api\/(appointments|sales-leads|sales-followups|crm-(commissions|inbox|library|sequences|settings|templates|views|weather)|estimate-branding|proposals|markets(?!\/(zips-near|zip-towns)(\/|$)))(\/|$)/;
+const CRM_PATHS = /^\/api\/(appointments|sales-leads|sales-followups|crm-(commissions|inbox|library|sequences|settings|templates|views|weather)|estimate-branding|proposals|reviews|review-links|markets(?!\/(zips-near|zip-towns)(\/|$)))(\/|$)/;
 const crmScaleRequired = (c) => c.json({ error: "scale_required", feature: "crm",
   detail: "The SubSub CRM is part of the Scale plan." }, 403);
 app.use("/api/*", async (c, next) => {
@@ -10669,6 +10671,7 @@ export function missingSchema(err) {
   if (/\b(mail_connections|mail_states|ms_connections|ms_events)\b/i.test(m)) return "117_mail_connections";
   if (/\bsales_markets\b/i.test(m)) return "112_markets";
   if (/\b(sales_estimate_extras|estimate_branding|market_mirror|estimate_jobs)\b/i.test(m)) return "114_estimates_mirror";
+  if (/\b(review_links|review_invites|review_entries)\b/i.test(m)) return "118_reviews";
   if (/\b(sales_proposals|lead_claims|crm_settings|lead_meta|crm_views|lead_files|crm_aftercare|crm_commissions)\b/i.test(m)) return "113_crm_plus";
   if (/\blead_followups\b|crm_templates has no column named channel/i.test(m)) return "111_crm_channels";
   if (/\b(sales_deals|lead_opt_outs|lead_unsub_tokens|crm_templates|crm_sequences|crm_enrollments)\b/i.test(m)) return "110_crm_selling";
@@ -31004,6 +31007,264 @@ app.post("/api/crm-commissions/:apptId/pay", requireRole("admin"), async (c) => 
   });
 });
 
+// ---------------------------------------------------------------------------
+// 118. REVIEWS. Invitations after the work is done, the reviews an account
+// records, and a drafted reply for each. shared/reviews.js holds the rules,
+// including the three that are the platforms' and not ours: no review is
+// copied between platforms, Yelp is never in an invitation, and the
+// invitation offers every eligible platform to everybody (no review gating).
+// The office's (admin and pm), on an account that takes appointments, and
+// Scale (CRM_PATHS).
+// ---------------------------------------------------------------------------
+const REVIEW_TOKEN_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
+function reviewToken() {
+  const b = new Uint8Array(32);
+  crypto.getRandomValues(b);
+  return [...b].map((x) => REVIEW_TOKEN_ALPHABET[x % 36]).join("");
+}
+async function reviewLinksOf(env, accountId) {
+  try {
+    const r = await env.DB.prepare(`SELECT links FROM review_links WHERE account_id = ?`).bind(accountId).first();
+    return parseJson(r?.links, {}) || {};
+  } catch (err) { if (missingSchema(err)) return null; throw err; }
+}
+const reviewInviteToJs = (r) => ({
+  id: r.id, leadId: r.lead_id || null, appointmentId: r.appointment_id || null, toName: r.to_name || null,
+  toEmail: r.to_email || null, channel: r.channel, source: r.source, sentAt: r.sent_at || null,
+  openedAt: r.opened_at || null, clickedAt: r.clicked_at || null, clicks: parseJson(r.clicks, {}) || {}, createdAt: r.created_at,
+});
+const reviewEntryToJs = (r) => ({
+  id: r.id, platform: r.platform, rating: r.rating, author: r.author || "", body: r.body || "", reviewedOn: r.reviewed_on,
+  url: r.url || null, leadId: r.lead_id || null, response: r.response || "", responseStatus: r.response_status || "none",
+  respondedAt: r.responded_at || null, createdAt: r.created_at, deletedAt: r.deleted_at || null,
+});
+const reviewGuard = async (c, fn) => {
+  try { return await fn(); }
+  catch (err) { if (missingSchema(err)) return c.json({ error: "migration_needed", migration: "118_reviews" }, 503); throw err; }
+};
+
+app.get("/api/reviews", requireRole(...OFFICE_ROLES), async (c) => {
+  const { error, acct } = await apptAccount(c);
+  if (error) return error;
+  return reviewGuard(c, async () => {
+    const links = await reviewLinksOf(c.env, acct.id);
+    if (links === null) return c.json({ error: "migration_needed", migration: "118_reviews" }, 503);
+    const { results: rs } = await c.env.DB.prepare(`SELECT * FROM review_entries WHERE account_id = ? AND deleted_at IS NULL
+      ORDER BY reviewed_on DESC, created_at DESC LIMIT 1000`).bind(acct.id).all();
+    const { results: inv } = await c.env.DB.prepare(`SELECT * FROM review_invites WHERE account_id = ?
+      ORDER BY created_at DESC LIMIT 500`).bind(acct.id).all();
+    const st = await crmSettingsOf(c.env, acct.id);
+    return c.json({ links, legacyUrl: st.reviewUrl || null, reviews: (rs || []).map(reviewEntryToJs),
+      invites: (inv || []).map(reviewInviteToJs), aiDrafts: aiConfigured(c.env),
+      platforms: REVIEW_PLATFORMS.map(({ id, label, invite, hint, api }) => ({ id, label, invite, hint, api })) });
+  });
+});
+
+app.put("/api/review-links", requireRole(...OFFICE_ROLES), async (c) => {
+  const { error, acct } = await apptAccount(c);
+  if (error) return error;
+  const b = await c.req.json().catch(() => ({}));
+  const v = validReviewLinks(b.links);
+  if (!v.ok) return c.json(v, 400);
+  return reviewGuard(c, async () => {
+    const have = (await reviewLinksOf(c.env, acct.id)) || {};
+    const next = { ...have };
+    for (const [k, u] of Object.entries(v.links)) { if (u) next[k] = u; else delete next[k]; }
+    await c.env.DB.prepare(`INSERT INTO review_links (account_id, links, updated_at, updated_by) VALUES (?, ?, ?, ?)
+      ON CONFLICT(account_id) DO UPDATE SET links = excluded.links, updated_at = excluded.updated_at, updated_by = excluded.updated_by`)
+      .bind(acct.id, JSON.stringify(next), new Date().toISOString(), c.get("auth").userId).run();
+    return c.json({ ok: true, links: next });
+  });
+});
+
+app.post("/api/reviews", requireRole(...OFFICE_ROLES), async (c) => {
+  const { error, acct } = await apptAccount(c);
+  if (error) return error;
+  const v = validReviewEntry(await c.req.json().catch(() => ({})));
+  if (!v.ok) return c.json(v, 400);
+  return reviewGuard(c, async () => {
+    const id = uid(), r = v.review, now = new Date().toISOString();
+    await c.env.DB.prepare(`INSERT INTO review_entries (id, account_id, platform, rating, author, body, reviewed_on, url,
+      response_status, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'none', ?, ?)`)
+      .bind(id, acct.id, r.platform, r.rating, r.author || null, r.body || null, r.reviewedOn, r.url, c.get("auth").userId, now).run();
+    await logActivity(c.env, acct.id, c.get("auth").userId, "review_recorded",
+      `Recorded a ${r.rating}-star ${platformLabel(r.platform)} review${r.author ? ` from ${r.author}` : ""}`, { reviewId: id });
+    return c.json({ review: reviewEntryToJs((await c.env.DB.prepare(`SELECT * FROM review_entries WHERE id = ?`).bind(id).first())) }, 201);
+  });
+});
+
+const reviewOfAccount = (c, acct) => c.env.DB.prepare(`SELECT * FROM review_entries WHERE id = ? AND account_id = ? AND deleted_at IS NULL`)
+  .bind(c.req.param("id"), acct.id).first();
+
+// The reply, and whether it has been posted on the platform. The review's own
+// fields can be corrected too, through the same check a new one gets.
+app.patch("/api/reviews/:id", requireRole(...OFFICE_ROLES), async (c) => {
+  const { error, acct } = await apptAccount(c);
+  if (error) return error;
+  const b = await c.req.json().catch(() => ({}));
+  return reviewGuard(c, async () => {
+    const row = await reviewOfAccount(c, acct);
+    if (!row) return c.json({ error: "not_found" }, 404);
+    const sets = [], vals = [];
+    if (["platform", "rating", "author", "body", "reviewedOn", "url"].some((k) => k in b)) {
+      const cur = reviewEntryToJs(row);
+      const v = validReviewEntry({ ...cur, ...b });
+      if (!v.ok) return c.json(v, 400);
+      const r = v.review;
+      sets.push("platform = ?", "rating = ?", "author = ?", "body = ?", "reviewed_on = ?", "url = ?");
+      vals.push(r.platform, r.rating, r.author || null, r.body || null, r.reviewedOn, r.url);
+    }
+    if ("response" in b) {
+      const s = String(b.response || "").trim();
+      if (s.length > MAX_RESPONSE) return c.json({ error: "response_too_long" }, 400);
+      sets.push("response = ?"); vals.push(s || null);
+    }
+    if ("responseStatus" in b) {
+      if (!["none", "draft", "posted"].includes(b.responseStatus)) return c.json({ error: "bad_status" }, 400);
+      sets.push("response_status = ?", "responded_at = ?", "responded_by = ?");
+      const posted = b.responseStatus === "posted";
+      vals.push(b.responseStatus, posted ? new Date().toISOString() : null, posted ? c.get("auth").userId : null);
+    }
+    if (!sets.length) return c.json({ error: "nothing_to_change" }, 400);
+    await c.env.DB.prepare(`UPDATE review_entries SET ${sets.join(", ")} WHERE id = ?`).bind(...vals, row.id).run();
+    return c.json({ review: reviewEntryToJs(await c.env.DB.prepare(`SELECT * FROM review_entries WHERE id = ?`).bind(row.id).first()) });
+  });
+});
+
+app.delete("/api/reviews/:id", requireRole(...OFFICE_ROLES), async (c) => {
+  const { error, acct } = await apptAccount(c);
+  if (error) return error;
+  return reviewGuard(c, async () => {
+    const row = await reviewOfAccount(c, acct);
+    if (!row) return c.json({ error: "not_found" }, 404);
+    await c.env.DB.prepare(`UPDATE review_entries SET deleted_at = ? WHERE id = ?`).bind(new Date().toISOString(), row.id).run();
+    return c.json({ ok: true });
+  });
+});
+
+// A drafted reply. Never posted by SubSub: it goes in the box as a draft, and
+// a person reads, edits and posts it on the platform. Nothing is written when
+// the call fails, and a reply already marked posted is not overwritten.
+app.post("/api/reviews/:id/draft-reply", requireRole(...OFFICE_ROLES), async (c) => {
+  const { error, acct } = await apptAccount(c);
+  if (error) return error;
+  if (!aiConfigured(c.env)) return c.json({ error: "ai_not_configured" }, 501);
+  if (!(await rateLimit(c.env, "review-reply", acct.id, { limit: RESPONSE_DRAFTS_PER_HOUR, windowMinutes: 60 })).ok) return c.json({ error: "rate_limited" }, 429);
+  return reviewGuard(c, async () => {
+    const row = await reviewOfAccount(c, acct);
+    if (!row) return c.json({ error: "not_found" }, 404);
+    let reply;
+    try {
+      const msg = await claudeCall(c.env, {
+        model: DRAFT_MODEL, max_tokens: 400,
+        system: replySystem({ business: acct.name }),
+        messages: [{ role: "user", content: [{ type: "text", text: replyContext({ platform: row.platform, rating: row.rating, author: row.author, body: row.body }) }] }],
+        ...(draftThinking() ? { thinking: draftThinking() } : {}),
+        output_config: { format: { type: "json_schema", schema: REPLY_SCHEMA } },
+      });
+      reply = readReply(replyJson(msg));
+    } catch (err) {
+      console.warn("[review-reply] not drafted:", err?.code || "", err?.message || err);
+      return c.json({ error: err?.message === "ai_not_configured" ? "ai_not_configured" : "ai_unavailable" }, 502);
+    }
+    if (!reply) return c.json({ error: "ai_unavailable" }, 502);
+    if (row.response_status !== "posted") {
+      await c.env.DB.prepare(`UPDATE review_entries SET response = ?, response_status = 'draft' WHERE id = ? AND response_status <> 'posted'`)
+        .bind(reply, row.id).run();
+    }
+    return c.json({ reply, stored: row.response_status !== "posted" });
+  });
+});
+
+// Ask one homeowner for a review: an invitation page offering every eligible
+// platform. Emailed when they agreed to email; with {channel:"link"} the link
+// is made for the office to send itself (from a phone), and nothing is sent.
+async function createReviewInvite(env, { acct, leadId = null, appointmentId = null, toName = "", toEmail = null, channel, source, userId = null }) {
+  const id = uid(), token = reviewToken();
+  await env.DB.prepare(`INSERT INTO review_invites (id, token, account_id, lead_id, appointment_id, to_name, to_email, channel, source, created_by, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, token, acct.id, leadId, appointmentId, toName || null, toEmail || null,
+    channel, source, userId, new Date().toISOString()).run();
+  return { id, token, link: `${APP_ORIGIN}/review/${token}` };
+}
+async function sendReviewInvite(env, { acct, invite, firstName, to, userId = null }) {
+  const mail = MAIL.reviewRequestEmail({ firstName, account: { name: acct.name, kind: acct.kind }, link: invite.link });
+  const result = await sendEmail(env, { to, notice: mail.notice, subject: mail.subject, text: mail.text, html: mail.html, fromName: acct.name });
+  await logMail(env, { accountId: acct.id, companyId: null, to, kind: "review_request", subject: mail.subject, result, sentBy: userId });
+  if (result.ok) await env.DB.prepare(`UPDATE review_invites SET sent_at = ? WHERE id = ?`).bind(new Date().toISOString(), invite.id).run();
+  return result;
+}
+
+app.post("/api/sales-leads/:id/review-invite", requireRole(...OFFICE_ROLES), async (c) => {
+  const { error, acct } = await apptAccount(c);
+  if (error) return error;
+  const b = await c.req.json().catch(() => ({}));
+  const channel = b.channel === "link" ? "link" : "email";
+  return reviewGuard(c, async () => {
+    const lead = await leadOfAccount(c, acct);
+    if (!lead) return c.json({ error: "not_found" }, 404);
+    const links = await reviewLinksOf(c.env, acct.id);
+    if (links === null) return c.json({ error: "migration_needed", migration: "118_reviews" }, 503);
+    const st = await crmSettingsOf(c.env, acct.id);
+    if (!invitePlatforms(links, st.reviewUrl).length) return c.json({ error: "no_platforms" }, 409);
+    const opt = await optOutFor(c.env, acct.id, lead.id);
+    if (opt?.dncAt) return c.json({ error: "do_not_contact" }, 409);
+    const to = realEmail(lead.email);
+    if (channel === "email") {
+      if (!to) return c.json({ error: "no_email" }, 409);
+      if (opt?.unsubscribedAt) return c.json({ error: "unsubscribed" }, 409);
+      const consent = await consentForLead(c.env, acct.id, lead.id);
+      if (consent?.email !== true) return c.json({ error: "no_email_consent" }, 409);
+    }
+    const invite = await createReviewInvite(c.env, { acct, leadId: lead.id, toName: lead.first_name || "",
+      toEmail: channel === "email" ? to : null, channel, source: "manual", userId: c.get("auth").userId });
+    let sent = null;
+    if (channel === "email") sent = await sendReviewInvite(c.env, { acct, invite, firstName: lead.first_name || "", to, userId: c.get("auth").userId });
+    await logActivity(c.env, acct.id, c.get("auth").userId, "review_invited",
+      channel === "email" ? `Asked ${lead.first_name || "a customer"} for a review by email` : `Made a review link for ${lead.first_name || "a customer"}`, { leadId: lead.id });
+    return c.json({ ok: true, link: invite.link, emailed: channel === "email" ? !!sent?.ok : false,
+      error: sent && !sent.ok ? String(sent.error || "send_failed") : null }, 201);
+  });
+});
+
+// The homeowner's page. Neutral: it offers every eligible platform to
+// everybody and asks nothing first. Opened is stamped once.
+async function publicInvite(env, token) {
+  if (!/^[a-z0-9]{32}$/.test(String(token || ""))) return null;
+  try {
+    return await env.DB.prepare(`SELECT i.*, a.name AS acct_name, a.id AS acct_id FROM review_invites i JOIN accounts a ON a.id = i.account_id
+      WHERE i.token = ?`).bind(token).first();
+  } catch (err) { if (missingSchema(err)) return null; throw err; }
+}
+app.get("/api/public/review/:token", async (c) => {
+  const r = await publicInvite(c.env, c.req.param("token"));
+  if (!r) return c.json({ error: "not_found" }, 404);
+  const links = (await reviewLinksOf(c.env, r.account_id)) || {};
+  const st = await crmSettingsOf(c.env, r.account_id);
+  const platforms = invitePlatforms(links, st.reviewUrl).map(({ id, label }) => ({ id, label }));
+  if (!r.opened_at) await c.env.DB.prepare(`UPDATE review_invites SET opened_at = ? WHERE id = ? AND opened_at IS NULL`).bind(new Date().toISOString(), r.id).run();
+  c.header("X-Robots-Tag", "noindex");
+  c.header("Cache-Control", "private, no-store");
+  return c.json({ account: { name: r.acct_name, id: r.acct_id }, firstName: r.to_name || "", platforms });
+});
+// A press on a platform: counted, then sent on. Only the account's own stored
+// link is ever redirected to, so this cannot be pointed anywhere else.
+app.get("/api/public/review/:token/go/:platform", async (c) => {
+  if (!(await rateLimit(c.env, "review-go", clientIp(c), { limit: 60, windowMinutes: 10 })).ok) return c.json({ error: "rate_limited" }, 429);
+  const r = await publicInvite(c.env, c.req.param("token"));
+  if (!r) return c.json({ error: "not_found" }, 404);
+  const links = (await reviewLinksOf(c.env, r.account_id)) || {};
+  const st = await crmSettingsOf(c.env, r.account_id);
+  const p = invitePlatforms(links, st.reviewUrl).find((x) => x.id === c.req.param("platform"));
+  if (!p) return c.json({ error: "not_found" }, 404);
+  const now = new Date().toISOString();
+  const clicks = parseJson(r.clicks, {}) || {};
+  clicks[p.id] = now;
+  await c.env.DB.prepare(`UPDATE review_invites SET clicks = ?, clicked_at = COALESCE(clicked_at, ?), opened_at = COALESCE(opened_at, ?) WHERE id = ?`)
+    .bind(JSON.stringify(clicks), now, now, r.id).run();
+  c.header("X-Robots-Tag", "noindex");
+  return c.redirect(p.url, 302);
+});
+
 // 11 and 13. Nightly: a text reminder the day before an estimate (a
 // follow-up for the sales manager to send from their phone, because SubSub
 // cannot text yet), a review request a few days after the job is done, and a
@@ -31057,7 +31318,9 @@ export async function crmAftercareSweep(env, nowMs = Date.now()) {
         AND NOT EXISTS (SELECT 1 FROM crm_aftercare x WHERE x.appointment_id = a.id AND x.kind = 'review') LIMIT 500`).all();
   for (const row of done || []) {
     const st = await settingsFor(row.account_id);
-    if (!st.reviewUrl) continue;
+    // 118. The platforms the account lists, or its older single link.
+    const links = await reviewLinksOf(env, row.account_id);
+    if (!invitePlatforms(links || {}, st.reviewUrl).length) continue;
     const finished = String(row.job_done || row.updated_at || "").slice(0, 10);
     if (!finished || addDays(finished, st.reviewDelayDays ?? REVIEW_DELAY_DAYS) > today) continue;
     const to = realEmail(row.email);
@@ -31069,9 +31332,19 @@ export async function crmAftercareSweep(env, nowMs = Date.now()) {
         .bind(!to ? "no_email" : !row.email_ok ? "no_consent" : "opted_out", row.id).run();
       continue;
     }
-    const mail = MAIL.reviewRequestEmail({ firstName: row.first_name || "", account: { name: row.acct_name, kind: row.acct_kind }, link: st.reviewUrl });
-    const result = await sendEmail(env, { to, notice: mail.notice, subject: mail.subject, text: mail.text, html: mail.html, fromName: row.acct_name });
-    await logMail(env, { accountId: row.account_id, companyId: null, to, kind: "review_request", subject: mail.subject, result, sentBy: null });
+    // 118. An invitation page offering every eligible platform, so the click
+    // is counted; without 118 the older single link is emailed as before.
+    let result;
+    if (links !== null) {
+      const acctRow = { id: row.account_id, name: row.acct_name, kind: row.acct_kind };
+      const invite = await createReviewInvite(env, { acct: acctRow, leadId, appointmentId: row.id, toName: row.first_name || "",
+        toEmail: to, channel: "email", source: "aftercare" });
+      result = await sendReviewInvite(env, { acct: acctRow, invite, firstName: row.first_name || "", to });
+    } else {
+      const mail = MAIL.reviewRequestEmail({ firstName: row.first_name || "", account: { name: row.acct_name, kind: row.acct_kind }, link: st.reviewUrl });
+      result = await sendEmail(env, { to, notice: mail.notice, subject: mail.subject, text: mail.text, html: mail.html, fromName: row.acct_name });
+      await logMail(env, { accountId: row.account_id, companyId: null, to, kind: "review_request", subject: mail.subject, result, sentBy: null });
+    }
     await env.DB.prepare(`UPDATE crm_aftercare SET result = ? WHERE appointment_id = ? AND kind = 'review'`).bind(result.ok ? "sent" : "failed", row.id).run();
     if (result.ok) reviews++;
   }

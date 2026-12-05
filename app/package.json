@@ -376,7 +376,9 @@
     "test:salesign": "node --no-warnings scripts/sale-sign-test.mjs",
     "test:workareas": "node --no-warnings scripts/work-areas-test.mjs",
     "test:seatsetup": "node --no-warnings scripts/seat-setup-ui-test.mjs",
-    "test:siteskin": "node --no-warnings scripts/site-skin-test.mjs"
+    "test:siteskin": "node --no-warnings scripts/site-skin-test.mjs",
+    "test:reviews": "node --no-warnings scripts/reviews-test.mjs",
+    "test:reviewsui": "node --no-warnings scripts/reviews-ui-test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.116.0",

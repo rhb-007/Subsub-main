@@ -18358,6 +18358,64 @@ refactor.
   Dropping the link keep fails two, and keeping the old expiration fails two.
   **Not driven in a browser:** the edit boxes themselves; the route is.
 
+- **WHERE YOU WORK ADDS MARKETS EXACTLY LIKE WHERE YOU SELL, AND AN OLDER
+  COVERAGE BECOMES MARKETS BY ITSELF.** Asked for as *"where I'll work should be
+  the same as where I'll sell ... replace add area with + Add a market"*, with
+  the amber *Set the older way ... Turn into areas* box marked for removal. The
+  work card's words are now the sell card's: **+ Add a market**, *Market name*,
+  *Add market* / *Save market*, *{n} markets*. The *Leave out ZIPs and towns
+  already in another area* checkbox is gone: overlaps are always left out and
+  the form says so in one line, as the sell form does with its setting on.
+  **The old box is gone because the conversion it asked for now happens on its
+  own**, once, the first time the card opens over a coverage set the older way
+  (named cities or ZIP radii), with one line saying it was done. The stored
+  shape is still `mode: "areas"` (`coverage.areas`), so nothing downstream
+  moved. Work markets carry no services, because they decide which jobs you are
+  matched to, not what you sell. `test:zipnearui` drives the automatic
+  conversion and the new button.
+
+- **REVIEWS: AN INVITATION AFTER THE WORK, EVERY REVIEW IN ONE PLACE, AND A
+  DRAFTED REPLY FOR EACH. THE PLATFORMS' OWN APIS ARE COMING SOON, NOT FAKED.**
+  Asked for as a review-management engine across Google, Thumbtack, Birdeye and
+  Yelp, with the owner choosing to build the platform-neutral half first.
+  Migration 118 (`review_links`, `review_invites`, `review_entries`),
+  `app/shared/reviews.js`, CRM -> Reviews (admin and pm, Scale).
+  - **Each platform is a link the account pastes**, checked against that
+    platform's own hosts (`validPlatformUrl`). Its API connection reads
+    *Coming soon* with no switch, because Google Business Profile, Thumbtack's
+    Partner Platform, Yelp's Partner API and Birdeye all need partner approval
+    SubSub does not have, and a connection written without their real answers
+    looks supported and fails on first contact.
+  - **Three rules are the platforms', not ours, and live in the module:** a
+    review is never copied from one platform to another; **Yelp is never in an
+    invitation**, because Yelp asks businesses not to solicit reviews, so its
+    link is for the dashboard only; and **no review gating**, so the
+    invitation offers every eligible site to everybody with no rating asked
+    first (Google forbids sending only the happy ones on).
+  - **The invitation is a page, `/review/<token>`**, not a raw link. Opening it
+    and pressing a site are counted; the press goes through
+    `/api/public/review/<token>/go/<platform>`, which redirects only to the
+    account's own stored link, so it cannot be pointed anywhere else. The
+    nightly aftercare sweep now sends this invitation a few days after a sold
+    job is completed (with a yes to email); without 118 it emails the older
+    single link as before. From a customer's lead, **Ask for a review** emails
+    it (needs their yes to email, refused for Do not contact or unsubscribed) or
+    copies a link the office texts itself.
+  - **Reviews are recorded by hand** until an API can be read: site, stars, the
+    name shown, the words, the date (never in the future). The dashboard shows
+    the average, the count, the last 30 days against the 30 before, how many
+    wait on a reply, invitations sent and clicked, and each site's average.
+  - **Draft a reply** uses the photo drafts' model, text only, with the first
+    name and never a last name, and the rules a reply needs (thank them,
+    mention what they said, apologize without arguing or admitting fault on a
+    low rating, never offer anything for a review). It lands in the box as a
+    draft; somebody pastes it on the site and presses **I posted it**. **A
+    reply marked posted is never overwritten by a new draft.**
+  `test:reviews` (36) and `test:reviewsui` (15). Putting Yelp back in the
+  invitation fails three; dropping the posted guard fails one. **Paste 118.**
+  **Still open:** reading reviews from and posting replies to each platform,
+  once each grants SubSub partner access; Birdeye's own review campaigns.
+
 ## Working here
 
 - The app is `app/` (Vite + React, one large `App.tsx`), the API is

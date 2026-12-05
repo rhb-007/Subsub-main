@@ -390,7 +390,11 @@ WITH spec(j) AS (SELECT
   (',["m117_mail_connections","col","mail_connections",["user_id","provider","email","secret_enc","smtp_host","smtp_port","smtp_user","last_error","connected_at","last_used_at"]]' ||
   ',["m117_mail_states","col","mail_states",["state","user_id","provider","return_to","time_zone","created_at","used_at"]]' ||
   ',["m117_ms_connections","col","ms_connections",["user_id","ms_email","refresh_enc","time_zone","jobs_on","sales_on","jobs_calendar_id","sales_calendar_id","last_synced_at","last_error","connected_at"]]' ||
-  ',["m117_ms_events","col","ms_events",["user_id","kind","item_key","event_id","fingerprint","synced_at"]]')) ||
+  ',["m117_ms_events","col","ms_events",["user_id","kind","item_key","event_id","fingerprint","synced_at"]]') ||
+  -- 118. Reviews: invitations, recorded reviews and replies.
+  (',["m118_review_links","col","review_links",["account_id","links","updated_at","updated_by"]]' ||
+  ',["m118_review_invites","col","review_invites",["id","token","account_id","lead_id","appointment_id","to_name","to_email","channel","source","sent_at","opened_at","clicked_at","clicks","created_by","created_at"]]' ||
+  ',["m118_review_entries","col","review_entries",["id","account_id","platform","rating","author","body","reviewed_on","url","lead_id","response","response_status","responded_at","responded_by","created_by","created_at","deleted_at"]]')) ||
   ']'),
 want(name, kind, on_, cols) AS (
   SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'),

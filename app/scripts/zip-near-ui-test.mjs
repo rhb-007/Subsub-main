@@ -161,8 +161,12 @@ try {
       // 116. Where you work is the same editor as Where you sell: named
       // areas, filled from a place, overlaps left out by default.
       const W = "[data-markets-work]";
-      const leg = await page.evaluate((W) => document.querySelector(`${W} [data-work-legacy]`)?.innerText || "", W);
-      t.ck("an older coverage says so, with the way to turn it into areas", /Seattle/.test(leg) && /Turn into areas/.test(leg), leg);
+      // The older coverage is turned into markets by itself, with no box
+      // asking somebody to press it.
+      const conv = workSaved?.coverage?.areas?.[0];
+      t.ck("an older coverage becomes a market by itself", workSaved?.coverage?.mode === "areas" && conv?.cities?.some((c) => c.city === "Seattle"), JSON.stringify(workSaved));
+      t.ck("and no \"Turn into areas\" box is drawn", await page.evaluate((W) => !/Turn into areas|Set the older way/.test(document.querySelector(W)?.innerText || ""), W));
+      t.ck("the add button reads Add a market", /Add a market/.test(await page.evaluate((W) => document.querySelector(`${W} [data-add-area]`)?.innerText || "", W)));
       await page.evaluate((W) => document.querySelector(`${W} [data-add-area]`)?.click(), W); await wait(200);
       await setVal(page, `${W} [data-area-name]`, "Tacoma area");
       await setVal(page, `${W} [data-zipfill-center]`, "Tacoma, WA");
@@ -172,13 +176,13 @@ try {
       t.ck("an area fills its ZIPs and their towns from a place, like a market", area.zips === "98402, 98403, 98405, 98406"
         && area.towns === "Tacoma, WA\nFife, WA\nRuston, WA" && /Added 4 ZIPs/.test(area.note), JSON.stringify(area));
       await page.evaluate((W) => document.querySelector(`${W} [data-area-save]`)?.click(), W); await wait(600);
-      const a1 = workSaved?.coverage?.areas?.[0];
+      const a1 = workSaved?.coverage?.areas?.at(-1);
       t.ck("saving it saves the areas", workSaved?.coverage?.mode === "areas" && a1?.name === "Tacoma area" && a1.zips.join() === "98402,98403,98405,98406"
         && a1.cities.some((c) => c.city === "Ruston") && /^[a-z0-9]{6,24}$/.test(a1.id || ""), JSON.stringify(workSaved));
       const listed = await page.evaluate((W) => ({ rows: [...document.querySelectorAll(`${W} [data-area]`)].map((r) => r.innerText.replace(/\s+/g, " ")),
         legacy: !!document.querySelector(`${W} [data-work-legacy]`) }), W);
-      t.ck("the area is listed like a market, and the older coverage note is gone", listed.rows.length === 1 && /Tacoma area/.test(listed.rows[0])
-        && /4 ZIPs/.test(listed.rows[0]) && !listed.legacy, JSON.stringify(listed));
+      t.ck("the area is listed like a market, and the older coverage note is gone", listed.rows.length === 2 && /Tacoma area/.test(listed.rows[1])
+        && /4 ZIPs/.test(listed.rows[1]) && !listed.legacy, JSON.stringify(listed));
       await page.evaluate((W) => document.querySelector(`${W} [data-add-area]`)?.click(), W); await wait(200);
       await setVal(page, `${W} [data-area-name]`, "Again");
       await setVal(page, `${W} [data-zipfill-center]`, "Tacoma, WA");
