@@ -147,6 +147,22 @@ try {
   t.ck("each lead can be ticked, and the tools are there", tools.picks === 3 && tools.imp && tools.views, JSON.stringify(tools));
   t.ck("the duplicates button counts the pair with one phone", /\(1\)/.test(tools.dupes), tools.dupes);
   t.ck("a lead's tag rides on its row", tools.tag);
+  {
+    // Filter dropdowns are the search box's height and a real width, and the
+    // saved views dropdown is drawn in the same box.
+    const f = await page.evaluate(() => {
+      const q = document.querySelector(".fbar .fbar-q")?.getBoundingClientRect();
+      const sels = [...document.querySelectorAll(".fbar .fbar-sel")].map((el) => el.getBoundingClientRect());
+      const v = document.querySelector(".leads-views")?.getBoundingClientRect();
+      return { q: q && Math.round(q.height), sels: sels.map((r) => [Math.round(r.width), Math.round(r.height)]), views: v && [Math.round(v.width), Math.round(v.height)] };
+    });
+    t.ck("each filter dropdown is as tall as the search box and at least 170px wide",
+      f.sels.length >= 3 && f.sels.every(([w, h]) => w >= 170 && Math.abs(h - f.q) <= 2 && h >= 44), JSON.stringify(f));
+    t.ck("Saved views is a boxed dropdown of the same height", !!f.views && f.views[1] >= 44, JSON.stringify(f));
+    const note = await page.evaluate(() => { const n = document.createElement("p"); n.className = "note"; n.textContent = "x";
+      document.querySelector(".appt-view")?.appendChild(n); const cs = getComputedStyle(n); const r = [cs.fontSize, cs.color]; n.remove(); return r; });
+    t.ck("a plain note is the small muted line, not a 16px paragraph", note[0] === "13.5px", JSON.stringify(note));
+  }
   await click(page, '[data-pick="ld_dana"]');
   await click(page, '[data-pick="ld_ben"]');
   await wait(200);

@@ -31875,10 +31875,13 @@ function CrmLeads({ leads, owners, stage, onStage, ready, onOpen, onAdd, role = 
           { id: "tag", label: "Tags", value: tag, onChange: setTag, options: allTags.map((x) => [x, x]) },
         ]} />
       <div className="leads-tools" data-leads-tools>
-        <select value="" onChange={(e) => { const v = views.find((x) => x.id === e.target.value); if (v) applyView(v); }} data-saved-views aria-label="Saved views">
-          <option value="">Saved views{views.length ? ` (${views.length})` : ""}</option>
-          {views.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
-        </select>
+        <label className="sort-ctl leads-views">
+          <Bookmark size={13} />
+          <select value="" onChange={(e) => { const v = views.find((x) => x.id === e.target.value); if (v) applyView(v); }} data-saved-views aria-label="Saved views">
+            <option value="">Saved views{views.length ? ` (${views.length})` : ""}</option>
+            {views.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+          </select>
+        </label>
         <button type="button" className="btn-ghost" data-save-view onClick={saveView}><Bookmark size={14} /> Save this view</button>
         {office && <button type="button" className="btn-ghost" data-import-leads onClick={() => setModal("import")}><Upload size={14} /> Import a list</button>}
         {office && <button type="button" className="btn-ghost" data-find-dupes onClick={() => setModal("dupes")}><GitMerge size={14} /> Duplicates{dupes ? ` (${dupes})` : ""}</button>}
@@ -60115,6 +60118,7 @@ button.job-insp:hover{border-color:#2f5577}
 .lead-custom .form-actions{grid-column:1/-1}
 .leads-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
 .leads-tools select{min-height:40px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font-size:14px}
+.leads-tools .leads-views select{border:0;background:none;min-height:0;padding:11px 0;border-radius:0}
 .lead-li{display:flex;align-items:center;gap:10px}
 .lead-li .lead-row{flex:1 1 auto;min-width:0}
 .lead-pick{width:20px;height:20px;flex:none;accent-color:var(--brand)}
@@ -60678,6 +60682,17 @@ const SKIN_CSS = `
    is squared here, with a hairline instead of the soft shadow. */
 .login-card{border-radius:3px;box-shadow:none}
 .login-logo{border-radius:3px}
+/* A plain note under a card or a list: the small muted line every other
+   panel uses, not the browser's 16px paragraph in full ink. */
+.note{font-size:13.5px;line-height:1.45;color:var(--ink-soft)}
+/* Every dropdown in a filter row is the height of the search box beside it
+   and takes its share of the row, so a row reads as one set of fields. */
+.sort-ctl{min-height:44px;padding:0 14px;border-radius:3px}
+.sort-ctl select{font-size:14.5px;padding:11px 0;flex:1;min-width:0;max-width:none}
+.fbar{align-items:stretch;gap:10px}
+.fbar .fbar-q{border-radius:3px;min-height:44px}
+.fbar .fbar-sel{flex:1 1 190px;min-width:170px}
+.fbar .fbar-sel select{max-width:none;width:100%}
 `;
 const DARK_TOKENS = `:root[data-theme="dark"]{color-scheme:dark;--paper:#0b1118;--card:#131b24;
   --ink:#e8edf2;--ink-soft:#93a1b0;--line:#26313d;--brand:#4fae80;--brand-dk:#6cc095;
