@@ -30216,7 +30216,19 @@ function AvailabilityView({ subs, jobs, allJobs, accountId, onSchedule, onReques
   // the current clock time into them is what made the key under each one
   // disagree with the number printed on it -- see fmt below.
   const today = startOfDay();
-  const days = [...Array(14)].map((_, i) => addDays(today, i));
+  // Fourteen columns at a time, from any day ahead: paged a fortnight at a
+  // time or jumped to a date, because work is booked months out and the
+  // grid is where somebody picks the day. Never before today, since a day
+  // gone by cannot be booked.
+  const [from, setFrom] = useState("");
+  const start = from && from > dayKey(today) ? dayFromKey(from) : today;
+  const days = [...Array(14)].map((_, i) => addDays(start, i));
+  const page = (n) => {
+    const d = addDays(start, n * 14);
+    setFrom(d > today ? dayKey(d) : "");
+  };
+  const onToday = dayKey(start) === dayKey(today);
+  const rangeLabel = `${days[0].toLocaleDateString(uiLocale(), { month: "short", day: "numeric" })} \u2013 ${days[13].toLocaleDateString(uiLocale(), { month: "short", day: "numeric", year: days[13].getFullYear() !== today.getFullYear() ? "numeric" : undefined })}`;
   // dayKey, not toISOString().slice(0,10). This is the whole bug: a cell
   // PRINTED d.getDate(), which is local, and stored d.toISOString(), which
   // is UTC. West of Greenwich those are the same string until late
@@ -30243,7 +30255,22 @@ function AvailabilityView({ subs, jobs, allJobs, accountId, onSchedule, onReques
       <PageHead title="Availability"
         sub={subs.length === 0
           ? "No contractors to show yet."
-          : `${subs.length} contractor${subs.length === 1 ? "" : "s"} \u00b7 ${free} free today \u00b7 the next 14 days`} />
+          : `${subs.length} contractor${subs.length === 1 ? "" : "s"} \u00b7 ${free} free today`} />
+      <div className="cal-range">
+        <button className="jcal-nav" onClick={() => page(-1)} disabled={onToday} aria-label="Previous two weeks">
+          <ChevronLeft size={16} />
+        </button>
+        <span className="cal-range-label">{rangeLabel}</span>
+        <button className="jcal-nav" onClick={() => page(1)} aria-label="Next two weeks">
+          <ChevronRight size={16} />
+        </button>
+        <button className="btn-ghost cal-today" onClick={() => setFrom("")} disabled={onToday}>Today</button>
+        <label className="cal-jump">
+          <span>Go to date</span>
+          <input type="date" min={dayKey(today)} value={onToday ? "" : dayKey(start)}
+            onChange={(e) => setFrom(DATE_KEY_RE.test(e.target.value) ? e.target.value : "")} />
+        </label>
+      </div>
       <div className="cal-legend">
         <span><span className="lg up" /> Available</span>
         <span><span className="lg down" /> Not available</span>
@@ -53201,6 +53228,12 @@ button.pack-ad-btn:disabled{opacity:.6;cursor:default}
 .job-final{display:flex;align-items:center;gap:6px;font-size:13.5px;font-weight:700;flex:none}
 .job-final.accepted{color:var(--brand)}.job-final.declined{color:var(--red)}
 
+.cal-range{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0 0 14px}
+.cal-range-label{font-weight:700;font-size:15px;min-width:150px;text-align:center}
+.cal-today{min-height:38px}
+.cal-jump{display:flex;align-items:center;gap:8px;margin-left:auto;font-size:13px;color:var(--ink-soft)}
+.cal-jump input{min-height:38px;padding:6px 10px;border:1px solid var(--line);border-radius:3px;background:var(--card);color:var(--ink);font:inherit;font-size:15px}
+@media (max-width:560px){.cal-jump{margin-left:0;width:100%}.cal-jump input{flex:1;font-size:16px}}
 .cal-legend{display:flex;gap:20px;margin-bottom:16px;font-size:12.5px;color:var(--ink-soft)}
 .cal-legend span{display:flex;align-items:center;gap:7px}
 .lg{width:13px;height:13px;border-radius:4px;display:inline-block}

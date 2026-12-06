@@ -135,6 +135,30 @@ try {
   };
   t.ck("pressing a free day for the ready contractor opens the assign window", await clickOpens("Bay Roofing"), "");
   t.ck("pressing a free day for the handyman opens the assign window", await clickOpens("Pacific apartment"), "");
+  // Beyond the first fortnight: Next pages two weeks, Go to date jumps, and
+  // a day there opens the assign window like any other.
+  {
+    const firstDay = () => m.page.evaluate(() => document.querySelector(".cal-dayhead")?.dataset.day || "");
+    const key = (n) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + n);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+    const prevOff = await m.page.evaluate(() => document.querySelector('.cal-range [aria-label="Previous two weeks"]')?.disabled);
+    t.ck("the grid opens on today, with nothing before it to page to", (await firstDay()) === key(0) && prevOff === true, await firstDay());
+    await m.page.evaluate(() => document.querySelector('.cal-range [aria-label="Next two weeks"]')?.click());
+    await wait(300);
+    t.ck("Next shows the two weeks after", (await firstDay()) === key(14), await firstDay());
+    await m.page.evaluate((v) => {
+      const el = document.querySelector(".cal-jump input");
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, v);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    }, key(120));
+    await wait(300);
+    t.ck("Go to date starts the grid on that day, four months out", (await firstDay()) === key(120), await firstDay());
+    t.ck("and a free day that far out still opens the assign window", await clickOpens("Bay Roofing"), "");
+    await m.page.evaluate(() => [...document.querySelectorAll(".cal-range button")].find((b) => /Today/.test(b.innerText))?.click());
+    await wait(300);
+    t.ck("Today goes back", (await firstDay()) === key(0), await firstDay());
+  }
   t.ck("the screen did not crash", m.crashes.length === 0, JSON.stringify(m.crashes));
 } finally {
   await browser.close();
