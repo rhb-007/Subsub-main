@@ -31392,6 +31392,7 @@ function AppointmentsView({ role, meId = null, ask = null, onAskUsed, onConvert,
       {currentLead && !flow && !current && (
         <Modal onClose={() => { setOpenLead(null); setLeadTab(""); setLeadMode(""); loadInbox(); }} wide>
           <LeadDetail lead={currentLead} role={role} owners={leadData?.owners || []} lib={lib}
+            onGoReviews={() => { setOpenLead(null); setLeadTab(""); setLeadMode(""); setPane("reviews"); }}
             accountName={accountName} startTab={leadTab} startMode={leadMode} onContacted={() => { loadInbox(); loadLeads(); }}
             onMessage={messageLead}
             apptById={Object.fromEntries(list.map((a) => [a.id, a]))}
@@ -32174,7 +32175,7 @@ function SaleProgress({ lead, estimates, appts, sales, onBook, onWrite, onOpenEs
   );
 }
 
-function LeadDetail({ lead, role, owners, apptById = {}, onSaved, onOpenAppt, onBook, onOpenJob = null, onConvertEstimate = null, onConvertAppt = null, accountName = "", startTab = "", startMode = "", onContacted, lib = null, onMessage = null }) {
+function LeadDetail({ lead, role, owners, apptById = {}, onSaved, onOpenAppt, onBook, onOpenJob = null, onConvertEstimate = null, onConvertAppt = null, accountName = "", startTab = "", startMode = "", onContacted, lib = null, onMessage = null, onGoReviews = null }) {
   const sales = SALES_ROLES.includes(role);
   const estimates = useLeadEstimates(lead.id);
   const [tab, setTab] = useState(LEAD_TABS.some(([id]) => id === startTab) ? startTab : "overview");
@@ -32226,7 +32227,7 @@ function LeadDetail({ lead, role, owners, apptById = {}, onSaved, onOpenAppt, on
       <SaleProgress lead={lead} estimates={estimates} appts={appts} sales={sales} onBook={onBook}
         onWrite={() => { setTab("proposals"); setWriteNew((n) => n + 1); }} onOpenEstimates={() => setTab("proposals")}
         onConvert={onConvertEstimate} onConvertAppt={onConvertAppt} onOpenJob={onOpenJob} />
-      {hasSale && ["admin", "pm"].includes(role) && <LeadReviewAsk lead={lead} />}
+      {hasSale && ["admin", "pm"].includes(role) && <LeadReviewAsk lead={lead} onGoReviews={onGoReviews} />}
       <section className="appt-sec lead-stage-sec">
       <h4>Stage</h4>
       <div className="lead-stages" role="group" aria-label="Stage" data-lead-stages>
@@ -35001,7 +35002,7 @@ function CrmReviews({ adding = 0 }) {
 
 // On a lead who bought: ask them for a review, by email (with their yes to
 // email) or as a link the office sends itself.
-function LeadReviewAsk({ lead }) {
+function LeadReviewAsk({ lead, onGoReviews = null }) {
   const [busy, setBusy] = useState("");
   const [note, setNote] = useState(null);
   const ask = async (channel) => {
@@ -35012,7 +35013,7 @@ function LeadReviewAsk({ lead }) {
         try { await navigator.clipboard.writeText(r.link); setNote({ ok: true, text: `Link copied. Send it to ${lead.firstName || "them"} yourself: ${r.link}` }); }
         catch { setNote({ ok: true, text: `Send this link to ${lead.firstName || "them"} yourself: ${r.link}` }); }
       } else setNote(r.emailed ? { ok: true, text: `Asked ${lead.firstName || "them"} for a review by email.` } : { ok: false, text: "The invitation was made but the email didn't go. Try again." });
-    } catch (e) { setNote({ ok: false, text: custReviewErrText(e) }); }
+    } catch (e) { setNote({ ok: false, text: custReviewErrText(e), noSites: e?.body?.error === "no_platforms" }); }
     finally { setBusy(""); }
   };
   return (
@@ -35024,6 +35025,11 @@ function LeadReviewAsk({ lead }) {
         <button className="btn-ghost" data-review-ask-link disabled={!!busy} onClick={() => ask("link")}><Copy size={14} /> {busy === "link" ? "Making…" : "Copy a link to text"}</button>
       </div>
       {note && <p className={note.ok ? "zipfill-ok" : "form-err"} role={note.ok ? "status" : "alert"} data-review-ask-note>{note.text}</p>}
+      {/* No review site is the account's to add, on CRM -> Reviews, so the
+          refusal carries the way there rather than naming it. */}
+      {note?.noSites && onGoReviews && (
+        <button className="btn-ghost" data-review-ask-add-links onClick={onGoReviews}><Star size={14} /> Add review links</button>
+      )}
     </section>
   );
 }

@@ -34,11 +34,20 @@ const posts = { links: [], reviews: [], patches: [], drafts: 0 };
 const TOKEN = "abcdefghijklmnopqrstuvwxyz012345";
 
 const web = serveApp({ dir: OUT, port: WEB });
+// A customer, so the lead window offers Ask for a review.
+const SOLD_LEAD = { id: "ld1", stage: "customer", firstName: "Dana", lastName: "Reyes", phone: "2065550100", email: "dana@example.test",
+  address: { street: "1204 N Pine St", city: "Tacoma", state: "WA", zip: "98406" }, services: ["roofing"], source: "website",
+  notes: null, ownerId: "u_admin", ownerName: "Richard Braun", createdBy: "u_admin", createdByName: "Richard Braun",
+  createdAt: "2026-11-01 09:00:00", updatedAt: "2026-11-02 09:00:00", stageAt: "2026-11-02 09:00:00",
+  appointments: [{ id: "ap1", status: "sold", date: "2026-11-02", time: "10:00" }],
+  consent: { email: true, phone: true, text: true, record: null, capturedAt: "2026-11-01T00:00:00Z" },
+  optOut: null, enrollment: null, tags: [], custom: {} };
 const api = serveApi({ port: API, routes: (path, method, body) => {
   if (path.startsWith("/api/account-by-subdomain/")) return [200, GC];
   if (path === "/api/account") return [200, GC];
   if (path === "/api/appointments" && method === "GET") return [200, { appointments: [], reps: [], team: [], crmReady: true, dealsReady: true }];
-  if (path === "/api/sales-leads" && method === "GET") return [200, { leads: [], owners: [], sellingReady: true }];
+  if (path === "/api/sales-leads" && method === "GET") return [200, { leads: [SOLD_LEAD], owners: [], sellingReady: true }];
+  if (path.endsWith("/review-invite") && method === "POST") return [409, { error: "no_platforms" }];
   if (path === "/api/reviews" && method === "GET") return [200, { links: LINKS, legacyUrl: null, reviews: REVIEWS, platforms: PLATFORMS, aiDrafts: true,
     invites: [{ id: "i1", sentAt: today, clickedAt: today, channel: "email", source: "aftercare", clicks: {} }, { id: "i2", sentAt: today, channel: "email", source: "manual", clicks: {} }] }];
   if (path === "/api/review-links" && method === "PUT") { posts.links.push(body); LINKS = { ...LINKS, ...body.links }; return [200, { ok: true, links: LINKS }]; }
@@ -100,6 +109,15 @@ try {
   await click(page, "[data-review=rv2] [data-review-posted]"); await wait(400);
   t.ck("I posted it saves the reply as posted", posts.patches.at(-1)?.responseStatus === "posted" && /make it right/.test(posts.patches.at(-1)?.response || ""), JSON.stringify(posts.patches));
   t.ck("and the card says Replied", /Replied/.test(await page.evaluate(() => document.querySelector("[data-review=rv2] [data-review-status]")?.innerText || "")));
+  // No review site yet: the refusal on a lead carries the way to add one.
+  await click(page, "[data-crm-nav='leads']"); await wait(500);
+  await click(page, "[data-lead=ld1]"); await wait(600);
+  t.ck("a customer's lead offers Ask for a review", !!(await page.$("[data-lead-review-ask]")),
+    await page.evaluate(() => JSON.stringify({ row: !!document.querySelector("[data-lead]"), body: document.body.innerText.slice(0, 900) })));
+  await click(page, "[data-review-ask-email]"); await wait(400);
+  t.ck("with no review site it says so", /Add at least one review link/.test(await page.evaluate(() => document.querySelector("[data-review-ask-note]")?.innerText || "")));
+  t.ck("and offers Add review links", await click(page, "[data-review-ask-add-links]")); await wait(500);
+  t.ck("which closes the lead and opens CRM -> Reviews with the links", !(await page.$("[data-lead-review-ask]")) && !!(await page.$("[data-review-links]")));
   t.ck("the screen did not crash", crashes.length === 0, JSON.stringify(crashes));
 
   const pub = await browser.newPage();
