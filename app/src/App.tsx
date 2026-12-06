@@ -55395,6 +55395,8 @@ span.insp-cl-check{cursor:default}
    closes it -- which is exactly what the first version of this rule did, for
    the twelfth recorded time, two rules below a comment saying so.) */
 .mycal{max-width:860px}
+/* On the roster page the month sits under the crews editor, so it is that card's width rather than a narrower column beside it. */
+.crew-cal .mycal{max-width:none}
 .sh-head .sh-link{margin-left:auto;font-size:12.5px}
 
 /* 062. What the inspection found, on the work order. Rooms stacked, each with

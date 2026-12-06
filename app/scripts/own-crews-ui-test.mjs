@@ -133,6 +133,15 @@ try {
   t.ck("with the crew editor on it", /Save crews/.test(txt), txt.slice(0, 200));
   t.ck("and the days-off month under it", /Days off/.test(txt) && !!(await page.$(".crew-cal .jcal-grid")),
     txt.slice(0, 200));
+  {
+    // The month is the crews card's width, not a narrower column under it.
+    const w = await page.evaluate(() => {
+      const card = document.querySelector(".crew-cal")?.previousElementSibling;
+      const cal = document.querySelector(".crew-cal .jcal");
+      return card && cal ? [Math.round(card.getBoundingClientRect().width), Math.round(cal.getBoundingClientRect().width)] : null;
+    });
+    t.ck("and the month is as wide as the crews card", !!w && Math.abs(w[0] - w[1]) <= 2, JSON.stringify(w));
+  }
 
   console.log("\n-- naming a crew and saving it --");
   await setVal(page, ".crew-name-input", 0, "Day crew");
