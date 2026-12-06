@@ -42474,8 +42474,10 @@ function MyAgreements({ myName, onUploadSigned = null }) {
             ) : (
               <span className="cx-sub agr-row-note">{tt("Sign their paper copy and upload it under Compliance pack")}</span>
             ))}
-            {r.waitingOn === null && r.document && (
-              <button className="btn-ghost sm" type="button" onClick={() => setOpen(r)}>{tt("View")}</button>
+            {/* Anything already signed can be read, including one still
+                waiting on their countersignature: it is what you signed. */}
+            {r.waitingOn !== "sub_sign" && r.waitingOn !== "sub_upload" && r.document && (
+              <button className="btn-ghost sm" type="button" data-agr-view={r.id} onClick={() => setOpen(r)}>{tt("View agreement")}</button>
             )}
           </li>
         ))}
