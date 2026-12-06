@@ -35,6 +35,12 @@ ck("a market needs a name", validMarket({ zips: "98402", services: ["roofing"] }
 ck("a ZIP is five digits, never a prefix", validMarket({ name: "T", zips: "981", services: ["roofing"] }).error === "bad_zip");
 ck("a town needs its state", validMarket({ name: "T", cities: "Tacoma", services: ["roofing"] }).error === "city_needs_state");
 ck("a market needs somewhere", validMarket({ name: "T", services: ["roofing"] }).error === "coverage_required");
+{
+  // As many towns as the market covers: 400 named towns save, every one kept.
+  const many = Array.from({ length: 400 }, (_, i) => `Town ${i}, WA`).join("\n");
+  const v = validMarket({ name: "Big", cities: many, services: ["roofing"] });
+  ck("a market takes 400 towns, with no cap", v.ok && v.market.cities.length === 400, JSON.stringify(v).slice(0, 120));
+}
 ck("a market needs a service", validMarket({ name: "T", zips: "98402" }).error === "services_required");
 const ok = validMarket({ name: "Tacoma", zips: "98402, 98403 98402", cities: "Tacoma, wa\nGig Harbor, WA", services: ["roofing", "bogus", "gutters"] });
 ck("zips dedupe, states upper-case, unknown services drop", ok.ok && ok.market.zips.join() === "98402,98403"

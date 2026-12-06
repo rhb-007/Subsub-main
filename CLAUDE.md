@@ -18431,6 +18431,14 @@ refactor.
   failures). `test:viewascompany` pins the server side. **If the old screen
   still shows, reload the page**: a tab left open keeps the build it loaded.
 
+- **A MARKET LISTS AS MANY TOWNS AS IT COVERS.** Asked for as *"not limited
+  to 100"*. `MAX_MARKET_CITIES` and its `too_many_cities` refusal are gone from
+  `shared/markets.js`, which also covers work areas (they go through
+  `validMarket`), and `marketFromCoverage` no longer stops at 100 towns. A town
+  is a short name and a state, so a long list costs nothing a cap protected.
+  **ZIPs keep their 500 cap**, because one radius can name thousands of them.
+  `test:markets` saves 400 towns; putting the cap back fails it.
+
 ## Working here
 
 - The app is `app/` (Vite + React, one large `App.tsx`), the API is

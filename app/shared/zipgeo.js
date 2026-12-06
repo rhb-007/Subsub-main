@@ -70,7 +70,7 @@ export function townOfZip(zip) {
 // are named towns in the company's state (or the state written after them);
 // a radius becomes every ZIP within it and the towns those ZIPs are in.
 // Nearest first and capped, so a 200-mile radius cannot write 4,000 ZIPs.
-export function marketFromCoverage(coverage = {}, { state = "", maxZips = 500, maxCities = 100 } = {}) {
+export function marketFromCoverage(coverage = {}, { state = "", maxZips = 500, maxCities = Infinity } = {}) {
   const st = String(state || "").trim().toUpperCase();
   const zips = [], seenZ = new Set(), cities = [], seenC = new Set();
   const addTown = (city, s) => {

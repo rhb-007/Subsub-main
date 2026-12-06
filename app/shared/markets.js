@@ -13,7 +13,8 @@ import { SERVICE_IDS } from "./salesappt.js";
 
 export const MAX_MARKETS = 50;
 export const MAX_MARKET_ZIPS = 500;
-export const MAX_MARKET_CITIES = 100;
+// No cap on towns: a market lists as many as it covers. A town is a short
+// name and a state, so a long list costs nothing a cap would protect.
 
 const cleanZip = (z) => String(z ?? "").trim().slice(0, 5);
 const norm = (s) => String(s ?? "").trim().replace(/\s+/g, " ").toLowerCase();
@@ -50,7 +51,6 @@ export function validMarket(b = {}) {
     const k = `${norm(c.city)}|${c.state}`;
     if (!seen.has(k)) { seen.add(k); cities.push({ city: c.city.slice(0, 80), state: c.state }); }
   }
-  if (cities.length > MAX_MARKET_CITIES) return { ok: false, error: "too_many_cities", field: "cities" };
   if (!zips.length && !cities.length) return { ok: false, error: "coverage_required", field: "zips" };
   const services = [...new Set((Array.isArray(b.services) ? b.services : []).filter((s) => SERVICE_IDS.includes(s)))];
   if (!services.length) return { ok: false, error: "services_required", field: "services" };
@@ -90,7 +90,6 @@ export function marketErrText(e) {
   if (code === "bad_zip") return `${e.body?.value ?? e.value ?? "That"} isn't a five-digit ZIP code.`;
   if (code === "too_many_zips") return `A market can list up to ${MAX_MARKET_ZIPS} ZIP codes.`;
   if (code === "city_needs_state") return `Add the state to ${e.body?.value ?? e.value ?? "that town"}, like "Tacoma, WA".`;
-  if (code === "too_many_cities") return `A market can list up to ${MAX_MARKET_CITIES} towns.`;
   if (code === "coverage_required") return "Add at least one ZIP code or town.";
   if (code === "all_in_other_markets") return "Every ZIP and town in this market is already in another one. Add somewhere new, or turn off \"Keep markets from overlapping\".";
   if (code === "services_required") return "Pick at least one service offered there.";
