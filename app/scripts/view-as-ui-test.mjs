@@ -48,7 +48,7 @@ const KOK_CO = { companyId: "cmp_kok", company: KOK.company, state: "WA", licens
   coverage: { mode: "cities", cities: [], radii: [] }, findable: true, openToHire: true };
 const OWN_CO = { companyId: "cmp_own_x", company: "Outerhome", state: "WA", license: "", ubi: "", docs: {}, crews: [], sharesSent: 0,
   coverage: { mode: "cities", cities: [], radii: [] }, findable: false, openToHire: true };
-const pass = (name, published) => ({ passport: { slug: "x", published }, preview: { name, city: "Tacoma", state: "WA",
+const pass = (name, published) => ({ passport: { slug: "x", published, url: `https://app.subsub.work/p/${name.toLowerCase().replace(/\W+/g, "-")}-kf8wf`, viewCount: 0, trades: ["roofing"] }, preview: { name, city: "Tacoma", state: "WA",
   trades: ["roofing"], foundedYear: 2010, about: "Roofs.", area: "Tacoma" }, photos: [{ id: "p1" }], access: [], wallet: false, bbb: null });
 const asked = [];
 
@@ -121,6 +121,16 @@ try {
   t.ck("his documents, license, UBI, crews and Passport read done",
     !seen.left.some((x) => /insurance|surety|W-9|license|UBI|crews|Passport/.test(x || "")), JSON.stringify(seen.left));
   t.ck("the pack card reads ready, not Not added", !/Not added/.test(seen.pack) && /Everything is on file/.test(seen.pack), seen.pack.slice(0, 300));
+  // The Passport pane is King of Kings', read only, with none of the admin's own requests.
+  asked.length = 0;
+  await page.evaluate(() => [...document.querySelectorAll("nav button, .ss-nav button, button")]
+    .find((b) => /^Passport/.test((b.innerText || "").trim()))?.click());
+  for (let n = 0; n < 20; n++) { await wait(200); if (await page.$(".pp-edit .pp-url")) break; }
+  const pp = await page.evaluate(() => ({ url: document.querySelector(".pp-edit .pp-url")?.innerText || "",
+    ro: !!document.querySelector("[data-pp-readonly]"), save: [...document.querySelectorAll(".pp-edit button")].some((b) => /^(Save|Take it down|Publish my Passport)$/.test(b.innerText.trim())) }));
+  t.ck("the Passport tab asks for King of Kings' Passport", asked.includes("passport:cmp_kok") && !asked.includes("passport:null"), JSON.stringify(asked));
+  t.ck("and shows his address, not Outerhome's", /king-of-kings/.test(pp.url) && !/outerhome/.test(pp.url), pp.url);
+  t.ck("read only: it says so and offers nothing that would write to Outerhome's", pp.ro && !pp.save, JSON.stringify(pp));
   await ctx.close();
 } finally {
   await browser.close();

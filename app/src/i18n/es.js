@@ -375,6 +375,7 @@ export default {
   "Sign their paper copy, then upload it as the signed agreement above": "Firme su copia en papel y súbala como el contrato firmado de arriba",
   "View": "Ver",
   "View agreement": "Ver contrato",
+  "You're previewing their Passport. They change it from their own SubSub account.": "Está viendo el Passport de esta empresa. Lo cambian desde su propia cuenta de SubSub.",
   "With": "Con",
   "Tell them why, so they can sort it out": "Dígales por qué, para que lo resuelvan",
   "The check hasn't cleared yet.": "El cheque todavía no se ha cobrado.",

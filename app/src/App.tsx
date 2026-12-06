@@ -39676,21 +39676,26 @@ function PassportPhotoThumb({ id }) {
   return src ? <img src={src} alt="" /> : <span className="pp-thumb-wait" />;
 }
 
-function PassportPanel() {
+// companyId: View as previewing a contractor seat. The server still answers
+// as the admin, so the Passport is asked for by that seat's company, and the
+// preview is read only: every write here goes to the CALLER's own Passport,
+// which under View as is the admin's company, not theirs.
+function PassportPanel({ companyId = null }) {
+  const readOnly = !!companyId;
   const nav = React.useContext(AppNav);
   const [d, setD] = useState(null);
   const [err, setErr] = useState("");
   const [f, setF] = useState(null);
   const [busy, setBusy] = useState("");
   const [note, setNote] = useState("");
-  const load = useCallback(() => api.myPassport().then((r) => {
+  const load = useCallback(() => api.myPassport(companyId || undefined).then((r) => {
     setD(r); setErr("");
     setF({ trades: r.passport.trades || [], foundedYear: r.passport.foundedYear ?? "", about: r.passport.about || "",
       contactTitle: r.passport.contactTitle || "" });
   }).catch((e) => setErr(e?.body?.migration || e?.body?.error === "migration_needed"
     ? `The Passport is not switched on yet. Migration ${e?.body?.migration || "077_passport"} needs pasting.`
     : e?.body?.error === "not_hireable" ? "Only a company that can be hired has a Passport."
-    : tt("Couldn't load your Passport. Try again in a moment."))), []);
+    : tt("Couldn't load your Passport. Try again in a moment."))), [companyId]);
   useEffect(() => { load(); }, [load]);
 
   if (err) return <div className="portal-panel"><p className="form-err">{err}</p></div>;
@@ -39762,8 +39767,8 @@ function PassportPanel() {
         <div className="pp-pub">
           {pp.published ? (<>
             <a className="btn-ghost" href={pp.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={14} />{" "}{tt("View it")}</a>
-            <button className="btn-ghost" disabled={!!busy} onClick={() => save({ published: false })}>{tt("Take it down")}</button>
-          </>) : (
+            {!readOnly && <button className="btn-ghost" disabled={!!busy} onClick={() => save({ published: false })}>{tt("Take it down")}</button>}
+          </>) : readOnly ? null : (
             <button className="btn-solid" disabled={!!busy} onClick={() => save({ published: true })}>
               <Globe size={14} />{" "}{tt("Publish my Passport")}</button>
           )}
@@ -39774,7 +39779,7 @@ function PassportPanel() {
             offered only once the Passport is published. Drawn only when the
             server says it can sign one: a button onto a refusal is a button
             that lies. */}
-        {pp.published && d.wallet && (
+        {pp.published && d.wallet && !readOnly && (
           <div className="pp-wallet">
             <a className="pp-wallet-btn" href={api.passportWalletUrl(pp.slug)}>
               <Wallet size={18} />{" "}{tt("Add to Apple Wallet")}</a>
@@ -39795,7 +39800,7 @@ function PassportPanel() {
             <div className="pp-gaps">
               <b>{tt("Fill these in so your Passport says everything")}</b>
               <ul>{gaps.map((g) => <li key={g.key}>{g.label}{" "}
-                {nav?.goAccount && go[g.where]
+                {!readOnly && nav?.goAccount && go[g.where]
                   ? <button className="link-btn pp-gap-go" onClick={() => nav.goAccount(g.where)}>{tt(go[g.where])}</button>
                   : <span className="pp-sub">({tt(where[g.where])})</span>}</li>)}</ul>
             </div>
@@ -39803,6 +39808,9 @@ function PassportPanel() {
         })()}
       </div>
 
+      {readOnly ? (
+        <p className="panel-note pp-ro" data-pp-readonly>{tt("You're previewing their Passport. They change it from their own SubSub account.")}</p>
+      ) : (<>
       {pending.length > 0 && (
         <div className="portal-panel settings-panel pp-requests">
           <h4>{tt("Asking to see your certificate and W-9")}</h4>
@@ -39878,6 +39886,7 @@ function PassportPanel() {
           ))}
         </div>
       )}
+      </>)}
     </div>
   );
 }
@@ -41628,8 +41637,8 @@ function ContractorPortal({ weather = null, sub, jobs, pane, mine, elsewhere = [
             sub={connectRequests.some((r) => r.status === "pending")
               ? `${connectRequests.filter((r) => r.status === "pending").length} waiting on your answer`
               : tt("The page you hand to a GC")} />
-          <ConnectAsks requests={connectRequests} onRespond={onRespondConnect} onReload={onReloadConnects} />
-          <PassportPanel />
+          {!previewing && <ConnectAsks requests={connectRequests} onRespond={onRespondConnect} onReload={onReloadConnects} />}
+          <PassportPanel companyId={previewing ? sub.id : null} />
         </>
       )}
 
