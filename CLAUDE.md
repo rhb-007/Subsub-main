@@ -18563,6 +18563,22 @@ refactor.
   then saves. Four mutations fire: a drag that does not move the card (2), no
   one-day minimum (1), tap to add removed (3), and `touch-action` removed (1).
 
+- **THE HOME PAGE SELLS THE SUBSUB CRM: THE TITLE, THE DESCRIPTION, A
+  SECTION OF ITS OWN, TWO FAQ ANSWERS, AND THE FOOTER LINE ON EVERY PAGE.**
+  Asked for as more content about the CRM. The title is *Subcontractor
+  Management, Compliance & CRM Software*, and the description, Open Graph and
+  structured data say the built-in CRM. `#crm` sits after *Who it's for* and
+  before Integrations, so *connect your own CRM* reads as the alternative: the
+  stages as a strip, six cards (pipeline, call script, synced calendar, one
+  inbox, follow-ups and sequences, estimates signed online) and **See the CRM on
+  Scale** to `pricing.html#crm`. Texting is worded as from your phone, because
+  SubSub has no text provider. The FAQ gains *What's in the SubSub CRM?* (the
+  pricing page's answer, verbatim) and *Do I have to use the SubSub CRM?*, both
+  in the FAQPage markup too. The footer line on all 225 pages now names the CRM;
+  the generators take it from the chrome source, so a rebuild keeps it.
+  `test:sitetools` measures the cards at 1200, 820 and 390px; dropping the phone
+  rule fails one.
+
 ## Working here
 
 - The app is `app/` (Vite + React, one large `App.tsx`), the API is

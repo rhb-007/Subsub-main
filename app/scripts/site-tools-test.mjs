@@ -424,6 +424,45 @@ console.log("\n-- on a phone --");
     t.ck(`${path} does not scroll sideways at 390px`, over <= 1, `${over}px`);
     await ctx.close();
   }
+
+  // The SubSub CRM section on the home page: present, its feature cards
+  // inside the page and laid out by width, and its CTA pointing at the
+  // CRM answer on pricing. Measured at an iPad's width and a phone's.
+  console.log("\n-- the CRM section on the home page --");
+  for (const [width, cols] of [[1200, 3], [820, 2], [390, 1]]) {
+    const { ctx, page } = await open("/index.html", width);
+    const r = await page.evaluate(() => {
+      const sec = document.querySelector("#crm");
+      const cards = [...document.querySelectorAll("#crm .crm-feat")].map((e) => e.getBoundingClientRect());
+      const tops = new Set(cards.slice(0, 3).map((b) => Math.round(b.top)));
+      return {
+        has: !!sec, cards: cards.length,
+        perRow: cards.length ? cards.filter((b) => Math.round(b.top) === Math.round(cards[0].top)).length : 0,
+        inside: cards.every((b) => b.left >= 0 && b.right <= innerWidth + 1),
+        over: document.documentElement.scrollWidth - innerWidth,
+        cta: sec?.querySelector(".crm-cta a.btn")?.getAttribute("href"),
+        beforeInts: !!sec && !!document.querySelector("#integrations") &&
+          sec.getBoundingClientRect().top < document.querySelector("#integrations").getBoundingClientRect().top,
+        tops: tops.size,
+      };
+    });
+    t.ck(`at ${width}px the CRM section is on the home page with six cards`, r.has && r.cards === 6, JSON.stringify(r));
+    t.ck(`at ${width}px the CRM cards sit ${cols} to a row, inside the page`, r.perRow === cols && r.inside && r.over <= 1, JSON.stringify(r));
+    if (width === 1200) {
+      t.ck("the CRM CTA opens the CRM answer on pricing", r.cta === "pricing.html#crm", r.cta);
+      t.ck("the CRM section comes before Integrations (connect yours instead)", r.beforeInts);
+    }
+    await ctx.close();
+  }
+  {
+    const html = read("index.html");
+    const title = (html.match(/<title>([^<]*)<\/title>/) || [])[1] || "";
+    t.ck("the home page title names the CRM", /CRM/.test(title), title);
+    const desc = (html.match(/<meta name="description" content="([^"]*)"/) || [])[1] || "";
+    t.ck("the home page description names the CRM", /CRM/.test(desc) && desc.length <= 160, `${desc.length}: ${desc}`);
+    t.ck("the FAQ answers what's in the SubSub CRM", /<summary><h3>What's in the SubSub CRM\?<\/h3><\/summary>/.test(html));
+    t.ck("the footer line names the CRM", /built-in CRM for the trades/.test(html));
+  }
 } finally {
   await browser.close();
   site.close(); api.close();
