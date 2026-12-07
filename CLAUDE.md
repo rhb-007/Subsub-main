@@ -18512,6 +18512,19 @@ refactor.
   All (four assertions), not filtering (three), and always fitting the HQ
   (one, once the fixture's HQ is thirty miles off).
 
+  **And a market tab shows the market, not only its jobs.** Asked for as *"if
+  I open a market tab, it should show that market in the map"*: a market with
+  no work today left the map where it was. `POST /api/map/market-area` places
+  the market's ZIPs, and every ZIP of each town it lists (`zipsOfTown`, whole
+  name and state), from the Census centers already in the Worker, so nothing
+  leaves and the table never ships to the browser. `marketShape` in
+  `shared/mapgeo.js` is the hull of a two-mile circle round each center (one
+  ZIP is a circle, not nothing). The map draws it as a dashed green outline
+  under the pins and frames it with the market's jobs, never the HQ.
+  `test:mapui` (69), `test:markets` (61), `test:map` (61); leaving the outline
+  out of the frame fails the no-work-today check once the fixture's HQ is in
+  Everett, away from the Tacoma market.
+
 ## Working here
 
 - The app is `app/` (Vite + React, one large `App.tsx`), the API is

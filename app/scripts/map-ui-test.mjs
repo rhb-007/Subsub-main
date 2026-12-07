@@ -33,6 +33,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import puppeteer from "puppeteer-core";
 import { buildApp, serveApp, serveApi, launch, visitApp, tally, wait } from "./lib/stub-stack.mjs";
+import { marketAreaPoints } from "../shared/zipgeo.js";
+import { marketShape } from "../shared/mapgeo.js";
 
 const app = join(fileURLToPath(new URL(".", import.meta.url)), "..");
 const OUT = join(app, "dist-map-test");
@@ -84,7 +86,11 @@ let gcEmpty = false;
 // Markets: a sell market and a work area, so the map is split by both.
 let gcMarkets = false;
 const SELL = [{ id: "mkt_cap", name: "Capitol Hill", zips: ["98122", "98101"], cities: [], services: ["roof"], active: true },
-  { id: "mkt_off", name: "Old market", zips: ["98105"], cities: [], services: ["roof"], active: false }];
+  { id: "mkt_off", name: "Old market", zips: ["98105"], cities: [], services: ["roof"], active: false },
+  // A market named only by its town, with no work in it today: its tab must
+  // still open on Tacoma, outlined, rather than leave the map where it was.
+  { id: "mkt_tac", name: "Tacoma", zips: [], cities: [{ city: "Tacoma", state: "WA" }], services: ["roof"], active: true }];
+let areaAsks = [];
 const MYCO = { id: "cmp_own_acc_gc", company: "Outerhome Builders", city: "Seattle", state: "WA", zip: "98122",
   coverage: { mode: "areas", areas: [{ id: "areanorth1", name: "North Seattle", zips: ["98109", "98103"], cities: [] }] } };
 const gcPoints = () => {
@@ -99,9 +105,9 @@ const gcPoints = () => {
   // j_f arrives on the second ask: the map keeps asking while some are pending.
   if (gcAsks >= 2) pts.j_f = { lat: 47.66, lng: -122.35, precision: "address" };
   return { of: "jobs", points: pts, pending: gcAsks >= 2 ? [] : ["j_f"], noAddress: ["j_e"],
-    // With markets on, the office is in Tacoma: a market's map must frame that
+    // With markets on, the office is in Everett: a market's map must frame that
     // market, not stretch to an HQ thirty miles off.
-    hq: gcMarkets ? { lat: 47.2529, lng: -122.4443, precision: "address" } : { lat: 47.59, lng: -122.30, precision: "address" }, hqState: "set" };
+    hq: gcMarkets ? { lat: 47.9790, lng: -122.2021, precision: "address" } : { lat: 47.59, lng: -122.30, precision: "address" }, hqState: "set" };
 };
 
 const PROPS = [
@@ -153,6 +159,12 @@ const api = serveApi({ port: API, routes: (path, method, body, headers) => {
   if (path === "/api/markets") return gcMarkets && isGc ? [200, { markets: SELL, mirror: { on: false }, prefs: { noOverlap: true } }]
     : [403, { error: "scale_required" }];
   if (path === "/api/my-company") return [200, gcMarkets && isGc ? MYCO : { ...MYCO, coverage: {} }];
+  if (path === "/api/map/market-area" && method === "POST") {
+    const b = typeof body === "string" ? JSON.parse(body || "{}") : body || {};
+    areaAsks.push(b);
+    const pts = marketAreaPoints({ zips: b.zips || [], cities: b.cities || [] });
+    return [200, { shape: marketShape(pts), placed: pts.length }];
+  }
   if (/^\/api\/jobs\/[^/]+\/trade-scope$/.test(path)) return [200, { scopes: {} }];
   return undefined;
 } });
@@ -418,27 +430,42 @@ try {
       mark: document.querySelector(".map-mark")?.innerText.replace(/\s+/g, " ").trim() || "",
       empty: document.querySelector(".map-empty-card")?.innerText || "",
       view: (document.querySelector(".map-box")?.dataset.view || "").split(",").map(Number),
+      area: document.querySelector(".map-box")?.dataset.area || "",
     }));
     let s1 = await mk();
     t.ck("the map is split into market tabs: work area, sell market, not in a market, all",
-      JSON.stringify(s1.tabs.map((x) => x.name)) === JSON.stringify(["North Seattle", "Capitol Hill", "none", "all"]), JSON.stringify(s1.tabs));
+      JSON.stringify(s1.tabs.map((x) => x.name)) === JSON.stringify(["North Seattle", "Capitol Hill", "Tacoma", "none", "all"]), JSON.stringify(s1.tabs));
     t.ck("an inactive sell market is not a tab", !s1.tabs.some((x) => x.name === "Old market"));
     t.ck("each tab counts its current jobs", /North Seattle 2/.test(s1.tabs[0]?.text) && /Capitol Hill 3/.test(s1.tabs[1]?.text)
-      && / 1$/.test(s1.tabs[2]?.text) && / 6$/.test(s1.tabs[3]?.text), JSON.stringify(s1.tabs));
+      && /Tacoma 0/.test(s1.tabs[2]?.text) && / 1$/.test(s1.tabs[3]?.text) && / 6$/.test(s1.tabs[4]?.text), JSON.stringify(s1.tabs));
     t.ck("it opens on the market with the most work, not on one big map", s1.tabs.find((x) => x.on)?.name === "Capitol Hill",
       JSON.stringify(s1.tabs));
     const p1 = await pins(page);
     t.ck("only that market's jobs are pinned", p1.length === 2 && p1.some((p) => p.count === "2"), JSON.stringify(p1.map((p) => p.label)));
     t.ck("the map says which market it is", /Capitol Hill Job Map/.test(s1.mark), s1.mark);
+    t.ck("the market itself is outlined on its map", s1.area === "Capitol Hill", s1.area);
+    t.ck("the outline is asked for with that market's ZIPs", areaAsks.some((b) => (b.zips || []).join() === "98122,98101"),
+      JSON.stringify(areaAsks));
     const capZoom = s1.view[2];
     await page.evaluate(() => document.querySelector('[data-map-market="North Seattle"]')?.click());
     await wait(1500);
     const p2 = await pins(page);
     t.ck("pressing a work area's tab pins its jobs, matched by ZIP", p2.length === 2 && !p2.some((p) => p.count === "2"),
       JSON.stringify(p2.map((p) => p.label)));
+    const s2 = await mk();
+    t.ck("a work area's tab outlines that area, and the map moves to it", s2.area === "North Seattle"
+      && s2.view[0] > 47.6 && s2.view[0] < 47.72, JSON.stringify({ area: s2.area, view: s2.view }));
+    await page.evaluate(() => document.querySelector('[data-map-market="Tacoma"]')?.click());
+    await wait(1500);
+    const sT = await mk();
+    t.ck("a market with no work today still opens on that market, named by its town", sT.area === "Tacoma"
+      && sT.view[0] > 47.1 && sT.view[0] < 47.35 && sT.view[1] > -122.6 && sT.view[1] < -122.3,
+      JSON.stringify({ area: sT.area, view: sT.view }));
+    t.ck("and says it has no current jobs, by name", /No current jobs in Tacoma/.test(sT.empty), sT.empty);
     await page.evaluate(() => document.querySelector('[data-map-market="none"]')?.click());
     await wait(1200);
     const s3 = await mk();
+    t.ck("Not in a market and All are not outlined", s3.area === "", s3.area);
     t.ck("a job in no market has its own tab", (await pins(page)).length === 0 && /could be placed/.test(s3.empty), s3.empty);
     await page.evaluate(() => document.querySelector('[data-map-market="all"]')?.click());
     await wait(1500);

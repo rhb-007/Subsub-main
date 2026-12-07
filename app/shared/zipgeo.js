@@ -102,3 +102,41 @@ export function marketFromCoverage(coverage = {}, { state = "", maxZips = 500, m
   }
   return { zips, cities };
 }
+
+// Every ZIP in a town, for placing a market named by its towns. Whole name and
+// state, case folded: "Tacoma, WA" is Tacoma's ZIPs and never Tacoma Park's.
+let zipsByTown = null;
+export function zipsOfTown(city, state) {
+  if (!zipsByTown) {
+    zipsByTown = new Map();
+    for (const [zip, t] of loadTowns()) {
+      const k = `${t.city.toLowerCase()}|${t.state}`;
+      if (!zipsByTown.has(k)) zipsByTown.set(k, []);
+      zipsByTown.get(k).push(zip);
+    }
+  }
+  const k = `${String(city ?? "").trim().replace(/\s+/g, " ").toLowerCase()}|${String(state ?? "").trim().toUpperCase()}`;
+  return zipsByTown.get(k) || [];
+}
+
+// Where a market is: the center of every ZIP it lists and of every ZIP in
+// every town it lists, once each, capped. A town with no state is skipped,
+// because two Springfields is a guess, and a ZIP with no Census center adds
+// nothing rather than a point somewhere wrong.
+export function marketAreaPoints({ zips = [], cities = [] } = {}, cap = 2000) {
+  const seen = new Set(), out = [];
+  const add = (z) => {
+    if (out.length >= cap || seen.has(z)) return;
+    seen.add(z);
+    const p = zipCenter(z);
+    if (p) out.push(p);
+  };
+  for (const z of zips) add(String(z ?? "").trim());
+  for (const c of cities) {
+    const city = typeof c === "string" ? c.split(",")[0] : c?.city;
+    const state = typeof c === "string" ? c.split(",")[1] : c?.state;
+    if (!String(state ?? "").trim()) continue;
+    for (const z of zipsOfTown(city, state)) add(z);
+  }
+  return out;
+}

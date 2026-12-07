@@ -132,3 +132,41 @@ export function pinBounds(pins) {
   for (const p of ok) { s = Math.min(s, p.lat); n = Math.max(n, p.lat); w = Math.min(w, p.lng); e = Math.max(e, p.lng); }
   return [[w, s], [e, n]];
 }
+
+// THE OUTLINE OF A MARKET. A market is a list of ZIPs and towns, and what
+// the map can place is the center of each ZIP -- so the shape is the hull
+// round those centers, pushed out by MARKET_EDGE_MILES so the ZIPs on the
+// rim sit inside it rather than on the line. One center, or centers in a
+// line, is a circle of that radius round their middle: a market of one ZIP
+// is somewhere, not nothing. Returns a closed [lng, lat] ring and its
+// bounds, or null when there is nothing to place.
+export const MARKET_EDGE_MILES = 2;
+export function marketShape(points) {
+  const ok = (points || []).filter((p) => Number.isFinite(p?.lat) && Number.isFinite(p?.lng));
+  if (!ok.length) return null;
+  const cLat = ok.reduce((s, p) => s + p.lat, 0) / ok.length;
+  const kx = 69 * Math.cos(cLat * Math.PI / 180), ky = 69; // miles per degree
+  // Work in miles so "push out two miles" means the same east as north.
+  const xy = ok.map((p) => [p.lng * kx, p.lat * ky]);
+  const uniq = [...new Map(xy.map((q) => [q.join(","), q])).values()];
+  // The buffered hull without a geometry library: a circle of the edge radius
+  // round every center, and the hull of all of them. Exact enough for an
+  // outline drawn at town scale, and right for one center as for a thousand.
+  const around = [];
+  for (const [x, y] of uniq) {
+    for (let s = 0; s < 16; s++) {
+      const a = (s / 16) * 2 * Math.PI;
+      around.push([x + Math.cos(a) * MARKET_EDGE_MILES, y + Math.sin(a) * MARKET_EDGE_MILES]);
+    }
+  }
+  around.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lower = [], upper = [];
+  for (const q of around) { while (lower.length >= 2 && cross(lower.at(-2), lower.at(-1), q) <= 0) lower.pop(); lower.push(q); }
+  for (const q of around.slice().reverse()) { while (upper.length >= 2 && cross(upper.at(-2), upper.at(-1), q) <= 0) upper.pop(); upper.push(q); }
+  const ring = lower.slice(0, -1).concat(upper.slice(0, -1));
+  const ll = ring.map(([x, y]) => [x / kx, y / ky]);
+  ll.push(ll[0]);
+  const lngs = ll.map((q) => q[0]), lats = ll.map((q) => q[1]);
+  return { ring: ll, bounds: [[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]] };
+}

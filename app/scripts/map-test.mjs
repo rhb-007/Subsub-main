@@ -303,5 +303,24 @@ const GC = ["u_gc", "acc_gc"], PM = ["u_pm", "acc_pm"];
 }
 
 globalThis.fetch = realFetch;
+{
+  console.log("\n-- the outline of a market --");
+  const db = seed(); const env = ENV(db);
+  const post = async (seat, body) => {
+    const res = await worker.fetch(new Request("https://api.subsub.work/api/map/market-area", { method: "POST",
+      headers: { "Content-Type": "application/json", "X-User-Id": seat[0], "X-Account-Id": seat[1] }, body: JSON.stringify(body) }), env);
+    return { status: res.status, body: await res.json().catch(() => ({})) };
+  };
+  const n0 = asked.length;
+  const r = await post(GC, { zips: ["98122", "98101", "nope"], cities: [{ city: "Tacoma", state: "wa" }, { city: "Seattle" }] });
+  ck("it answers an outline and its bounds", r.status === 200 && Array.isArray(r.body.shape?.ring) && r.body.shape.bounds?.length === 2,
+    JSON.stringify(r.body).slice(0, 200));
+  ck("the ZIPs and the town with a state are placed, the bad ZIP and the town with none are not",
+    r.body.placed > 10 && r.body.shape.bounds[0][1] < 47.3 && r.body.shape.bounds[1][1] > 47.6, String(r.body.placed));
+  ck("nothing leaves: the outline is the Worker's own ZIP table", asked.length === n0, String(asked.length - n0));
+  const none = await post(GC, { zips: [], cities: [] });
+  ck("nothing to place is no shape, not an error", none.status === 200 && none.body.shape === null);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

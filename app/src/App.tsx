@@ -28241,7 +28241,7 @@ function useMapPoints(of, key = "") {
 // mark with the map's name in the upper left, out of the way of every
 // control and never in the way of a press (pointer-events:none).
 function PinMap({ pins, renderCard, pinLabel, pinTone, legend = null, emptyText, ariaLabel,
-  title = "Map", hq = null, hqName = "", fitHq = true }) {
+  title = "Map", hq = null, hqName = "", fitHq = true, area = null, areaName = "" }) {
   const box = useRef(null);
   const mapRef = useRef(null);
   const markers = useRef([]);
@@ -28361,7 +28361,10 @@ function PinMap({ pins, renderCard, pinLabel, pinTone, legend = null, emptyText,
     // little above the middle so the empty note under it does not cover it.
     // A map of one market frames that market's work: the office may be two
     // markets away, and framing both would draw a state to show a street.
-    const pts = hq && fitHq ? [...pins, { lat: hq.lat, lng: hq.lng }] : pins;
+    // A market's outline is part of the frame, so a market tab opens on the
+    // market whether or not it has work in it today.
+    const pts = [...pins, ...(hq && fitHq ? [{ lat: hq.lat, lng: hq.lng }] : []),
+      ...(area ? [{ lng: area.bounds[0][0], lat: area.bounds[0][1] }, { lng: area.bounds[1][0], lat: area.bounds[1][1] }] : [])];
     const b = pinBounds(pts);
     if (b && (b[0][0] !== b[1][0] || b[0][1] !== b[1][1])) {
       map.fitBounds(b, { padding: 64, maxZoom: 14, duration: 0 });
@@ -28369,7 +28372,31 @@ function PinMap({ pins, renderCard, pinLabel, pinTone, legend = null, emptyText,
       map.jumpTo({ center: b[0], zoom: pins.length ? 13 : 10, offset: pins.length ? [0, 0] : [0, -70] });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lib, pinsKey, failed, hq?.lat, hq?.lng, hqName, fitHq]);
+  }, [lib, pinsKey, failed, hq?.lat, hq?.lng, hqName, fitHq, area]);
+
+  // The outline itself: a light fill and a line, drawn under the pins. The
+  // style may still be loading when a tab is pressed, so it waits for it;
+  // and the box carries the outline's name so a check can read what is drawn.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!lib || !map) return undefined;
+    const data = area ? { type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [area.ring] } }
+      : { type: "FeatureCollection", features: [] };
+    const draw = () => {
+      try {
+        const src = map.getSource("market-area");
+        if (src) src.setData(data);
+        else {
+          map.addSource("market-area", { type: "geojson", data });
+          map.addLayer({ id: "market-area-fill", type: "fill", source: "market-area", paint: { "fill-color": "#1f7a4f", "fill-opacity": 0.08 } });
+          map.addLayer({ id: "market-area-line", type: "line", source: "market-area", paint: { "line-color": "#1f7a4f", "line-width": 2, "line-dasharray": [2, 1.5] } });
+        }
+      } catch { /* a style that cannot take a layer draws the pins alone */ }
+    };
+    if (map.isStyleLoaded()) draw(); else map.once("load", draw);
+    if (box.current) box.current.dataset.area = area ? areaName || "market" : "";
+    return () => { map.off("load", draw); };
+  }, [lib, area, areaName]);
 
   const openKey = picked || hover;
   const open = pins.find((p) => p.key === openKey);
@@ -28566,6 +28593,22 @@ function JobsMap({ jobs, subs = [], visits = [], now, today, onOpenJob, propName
   const valid = (k) => k === "all" || (k === "none" && counts.none) || markets.some((m) => m.key === k);
   const sel = pick && valid(pick) ? pick : busiest && counts[busiest.key] ? busiest.key : "all";
   const selName = sel === "all" ? "" : sel === "none" ? "no market" : markets.find((m) => m.key === sel)?.name || "";
+  // The market itself, not only its jobs: an outline of its ZIPs and towns,
+  // placed on the server (the ZIP centers never ship to the browser), asked
+  // once per market and kept for the visit.
+  const selMarket = markets.find((m) => m.key === sel) || null;
+  const [areas, setAreas] = useState({});
+  const areaKey = selMarket ? `${selMarket.key}|${(selMarket.zips || []).join(",")}|${(selMarket.cities || []).map((t) => `${t.city}/${t.state}`).join(",")}` : "";
+  useEffect(() => {
+    if (!selMarket || areaKey in areas) return undefined;
+    let live = true;
+    api.marketArea({ zips: selMarket.zips || [], cities: selMarket.cities || [] })
+      .then((r) => { if (live) setAreas((a) => ({ ...a, [areaKey]: r?.shape || null })); })
+      .catch(() => { if (live) setAreas((a) => ({ ...a, [areaKey]: null })); });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [areaKey]);
+  const area = selMarket ? areas[areaKey] || null : null;
   const current = sel === "all" ? allCurrent : allCurrent.filter((j) => marketKeyOf(j) === sel);
   const byId = Object.fromEntries(current.map((j) => [j.id, j]));
   const who = (j) => [...new Set(j.trades.map((t) => j.assignments[t]).filter(Boolean)
@@ -28643,7 +28686,7 @@ function JobsMap({ jobs, subs = [], visits = [], now, today, onOpenJob, propName
       <PinMap pins={pins} renderCard={card} pinLabel={labelOf} pinTone={toneOf}
         ariaLabel={selName ? `Map of current jobs in ${selName}` : "Map of current jobs"}
         title={sel === "all" || sel === "none" ? "Job Map" : `${selName} Job Map`} hq={pts.hq}
-        fitHq={sel === "all" || !pins.length}
+        fitHq={sel === "all" || (!pins.length && !area)} area={area} areaName={selName}
         emptyText={pts.loading ? "Finding your jobs…"
           : current.length ? "None of these current jobs could be placed yet."
           : selName && sel !== "none" ? `No current jobs in ${selName}.` : "No current jobs to show."}

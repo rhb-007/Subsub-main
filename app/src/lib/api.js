@@ -399,6 +399,7 @@ export const api = {
   // 107. CRM leads.
   // 112. Markets, and the weather where a homeowner is.
   listMarkets: () => request("/markets"),
+  marketArea: (body) => request("/map/market-area", { method: "POST", body: JSON.stringify(body) }),
   setMarketMirror: (on) => request("/markets/mirror", { method: "PUT", body: JSON.stringify({ on }) }),
   setMarketPrefs: (body) => request("/markets/prefs", { method: "PUT", body: JSON.stringify(body) }),
   createMarket: (body) => request("/markets", { method: "POST", body: JSON.stringify(body) }),

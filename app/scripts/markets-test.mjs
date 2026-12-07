@@ -189,5 +189,23 @@ const json = async (r) => [r.status, await r.json().catch(() => ({}))];
   ck("a town with a state is matched on both", jobMarketOf(two, { city: "Tacoma", state: "OR" })?.name === "Other");
 }
 
+{
+  const { marketAreaPoints, zipsOfTown, zipCenter } = await import("../shared/zipgeo.js");
+  const { marketShape } = await import("../shared/mapgeo.js");
+  ck("a town's ZIPs are found by whole name and state", zipsOfTown(" tacoma ", "wa").length > 10 && zipsOfTown("Tacoma", "OR").length === 0);
+  const pts = marketAreaPoints({ zips: ["98122", "98122", "00000"], cities: [{ city: "Seattle", state: "" }] });
+  ck("a market's points: each ZIP once, an unknown ZIP and a town with no state add nothing", pts.length === 1, String(pts.length));
+  const one = marketShape([zipCenter("98122")]);
+  const c = zipCenter("98122");
+  ck("one ZIP is still a place: a circle round it", one && one.ring.length > 8 && one.bounds[0][1] < c.lat && one.bounds[1][1] > c.lat
+    && one.bounds[0][0] < c.lng && one.bounds[1][0] > c.lng);
+  const tac = marketShape(marketAreaPoints({ cities: [{ city: "Tacoma", state: "WA" }] }));
+  const inside = zipsOfTown("Tacoma", "WA").map(zipCenter).filter(Boolean)
+    .every((p) => p.lat > tac.bounds[0][1] && p.lat < tac.bounds[1][1] && p.lng > tac.bounds[0][0] && p.lng < tac.bounds[1][0]);
+  ck("every ZIP of the market sits inside its outline's bounds, with room at the edge", inside);
+  ck("the ring is closed", JSON.stringify(tac.ring[0]) === JSON.stringify(tac.ring.at(-1)));
+  ck("nothing to place is no shape", marketShape([]) === null);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -35,7 +35,7 @@ import { msConfigured, msAuthUrl, msExchangeCode, msRefresh, msRefreshDead, msSc
   msCreateCalendar, msDeleteCalendar, msInsertEvent, msPatchEvent, msDeleteEvent, msEventFrom } from "./ms.js";
 import { validMarket, MAX_MARKETS, MAX_MARKET_ZIPS, marketFor, validWorkAreas, mirrorMarketId, isMirrorMarketId, stripOverlaps, dedupeMarkets } from "../shared/markets.js";
 import { parseCenter, validRadius } from "../shared/zipnear.js";
-import { zipCenter, zipsNear, ZIP_SOURCE, townOfZip, marketFromCoverage } from "../shared/zipgeo.js";
+import { zipCenter, zipsNear, ZIP_SOURCE, townOfZip, marketFromCoverage, marketAreaPoints } from "../shared/zipgeo.js";
 import { validEstimateExtras, homeownerExtras, extrasText, categoryTotals, marginOf, estimateNumber } from "../shared/estimate.js";
 import { validProposal, proposalText, proposalSignBlock, validSignature, PROPOSAL_TOKEN_RE, PROPOSAL_DAYS,
   validClaim, routeLead, cleanTags, validCustomValues, validView, validBulk, mergedLead, MAX_LEAD_FILES,
@@ -77,7 +77,7 @@ import { INSPECT_PRESETS, isInspectSource, readInspection,
 import { normalizeState, stateName } from "../shared/states.js";
 import { pickPlace } from "../shared/geopick.js";
 import { jobsMapFor, buildingsMapFor, addressLine, addressKey, jobAddress, censusPoint, retryDue,
-  GEOCODE_BATCH, GEOCODE_CONCURRENCY } from "../shared/mapgeo.js";
+  GEOCODE_BATCH, GEOCODE_CONCURRENCY, marketShape } from "../shared/mapgeo.js";
 // Money, and whether a chain of waivers is clear. Shared with the browser
 // so a figure on screen and a figure written here cannot disagree.
 import { releaseAmounts, milestonesCover } from "../shared/money.js";
@@ -5660,6 +5660,25 @@ async function cachedPoints(env, keys) {
   }
   return out;
 }
+
+// THE SHAPE OF A MARKET, for the Jobs map's market tabs. A market is ZIPs and
+// towns; this places them by the Census ZIP centers held in the Worker (the
+// table never ships to the browser) and answers an outline and its bounds.
+// Nothing about the account is read: the body is a list of places, and the
+// answer is where they are, so only the rate limit is per account.
+app.post("/api/map/market-area", requireRole("admin", "pm"), async (c) => {
+  const { accountId } = c.get("auth");
+  const b = await c.req.json().catch(() => ({}));
+  const zips = (Array.isArray(b?.zips) ? b.zips : []).map((z) => String(z ?? "").trim()).filter((z) => /^\d{5}$/.test(z)).slice(0, 1000);
+  const cities = (Array.isArray(b?.cities) ? b.cities : []).slice(0, 500)
+    .map((t) => ({ city: String(t?.city ?? "").trim().slice(0, 80), state: String(t?.state ?? "").trim().toUpperCase().slice(0, 2) }))
+    .filter((t) => t.city && /^[A-Z]{2}$/.test(t.state));
+  if (!zips.length && !cities.length) return c.json({ shape: null, placed: 0 });
+  const rl = await rateLimit(c.env, "market-area", accountId, { limit: 300, windowMinutes: 60 });
+  if (!rl.ok) return c.json({ error: "rate_limited" }, 429);
+  const points = marketAreaPoints({ zips, cities });
+  return c.json({ shape: marketShape(points), placed: points.length });
+});
 
 app.get("/api/map/points", requireRole("admin", "pm"), async (c) => {
   const auth = c.get("auth");
