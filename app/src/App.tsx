@@ -9297,7 +9297,7 @@ export default function SubSub() {
             word={rosterWords(account).one}
             onEnd={(status) => endEngagement(selected.id, status)}
             onAgreementChanged={() => hydrateAccount(account.id, currentUserId, { quiet: true })}
-            onUploadDoc={uploadSubDoc} startTab={selected.tab || "overview"}
+            onUploadDoc={uploadSubDoc} startTab={selected.tab || "overview"} verified={selected.verified || null}
             onSaveCrews={async (crews) => { await api.patchSub(selected.id, { crews }); patchCompany(selected.id, { crews }); }}
             jobs={jobs} onSaveNotes={saveNotes} onRequestDocs={requestDocs}
             onSetAuto={(on) => setAutoSchedule(selected.id, on)}
@@ -9412,7 +9412,7 @@ export default function SubSub() {
           /* Opens over this window and lands back on it: the review modal is
              drawn after this one, so it stacks on top, and the roster it
              updates is the list this window ranks -- verify, close, Select. */
-          onReviewDoc={(sb, kind) => { setAssignErr(null); setReviewing({ sub: sb, kind }); }}
+          onReviewDoc={(sb, kind) => { setAssignErr(null); setReviewing({ sub: sb, kind, from: "assign" }); }}
           issueError={assignErr}
           onAddSub={() => addContractorForSlot(assigning.job, assigning.trade)}
           onCancel={() => setAssigning(null)} /></Modal>}
@@ -9651,7 +9651,18 @@ export default function SubSub() {
       {reviewing && <Modal onClose={() => { if (reviewGuard.current?.()) return; setReviewing(null); }} wide>
         <DocReview sub={subs.find((x) => x.id === reviewing.sub.id) || reviewing.sub}
           kind={reviewing.kind} brand={brand} guard={reviewGuard}
-          onVerify={(kind, data) => verifySubDoc(reviewing.sub.id, kind, data)}
+          onVerify={async (kind, data) => {
+            const r = reviewing;
+            await verifySubDoc(r.sub.id, kind, data);
+            // VERIFIED IS SAID, AND YOU LAND ON THE REST OF THEIR PAPERWORK.
+            // A review opened from the assign window goes back to it (verify,
+            // close, Select); from anywhere else the next thing worth doing is
+            // this contractor's other documents, not the roster.
+            if (r.from !== "assign") {
+              const sb = allSubs.find((x) => x.id === r.sub.id) || r.sub;
+              setSelected({ ...sb, tab: "compliance", verified: { kind, at: Date.now() } });
+            }
+          }}
           onReject={(kind, data) => rejectSubDoc(reviewing.sub.id, kind, data)}
           onSaveDraft={(kind, draft) => saveDocDraft(reviewing.sub.id, kind, draft)}
           onClose={() => { reviewGuard.current = null; setReviewing(null); }} /></Modal>}
@@ -50796,7 +50807,7 @@ function subDocUploadErrText(e) {
   return `That didn't upload (${code || e.status}). Try again.`;
 }
 
-function SubDetail({ sub, invite, onInviteSent, jobs, brand, canManage, myName, word, onAgreementChanged, onEnd, onSchedule, onSaveNotes, onEdit, onRequestDocs, onReviewDoc, onVerifyLicense, onSetAuto, onAskAuto, canEditCompany = true, canEngageHandyman = false, onChangeRelationship, onDecideApplication = null, onUploadDoc = null, startTab = "overview", onSaveCrews = null }) {
+function SubDetail({ sub, invite, onInviteSent, jobs, brand, canManage, myName, word, onAgreementChanged, onEnd, onSchedule, onSaveNotes, onEdit, onRequestDocs, onReviewDoc, onVerifyLicense, onSetAuto, onAskAuto, canEditCompany = true, canEngageHandyman = false, onChangeRelationship, onDecideApplication = null, onUploadDoc = null, startTab = "overview", onSaveCrews = null, verified = null }) {
   const ready = assignReady(sub);
   const payGaps = payBlockers(sub);
   const required = requiredDocsFor(sub.engagedAs, DOC_KINDS);
@@ -50835,6 +50846,7 @@ function SubDetail({ sub, invite, onInviteSent, jobs, brand, canManage, myName, 
   // hidden rather than unmounted, so half-typed notes and the agreement's
   // loaded state survive looking at another tab -- the job window's rule.
   const [tab, setTab] = useState(startTab);
+  const [hideVerified, setHideVerified] = useState(false);
   const compGaps = assignGaps(sub).length + pendingReviewDocs(sub).length + payGaps.length;
   const agWaiting = sub.agreement?.waitingOn === "hiring_countersign";
   const tabs = [
@@ -51011,6 +51023,24 @@ function SubDetail({ sub, invite, onInviteSent, jobs, brand, canManage, myName, 
       </div>
 
       <div className={pane("compliance")} data-pane="compliance">
+      {verified && !hideVerified && (() => {
+        const left = pendingReviewDocs(sub);
+        const missing = missingDocs(sub).filter((k) => docStatus(sub, k) !== "pending");
+        return (
+          <div className="doc-verified-note" role="status" data-doc-verified>
+            <CheckCircle2 size={18} />
+            <div>
+              <b>{DOC_LABELS[verified.kind] || tt("Document")} {tt("verified")}</b>
+              <span>{left.length
+                ? `${tt("Still to review")}: ${left.map((k) => DOC_LABELS_INLINE[k] || k).join(", ")}.`
+                : missing.length
+                  ? `${tt("Nothing else waits on your review. Not on file yet")}: ${missing.map((k) => DOC_LABELS_INLINE[k] || k).join(", ")}.`
+                  : tt("Every document they need is on file and verified.")}</span>
+            </div>
+            <button type="button" className="link-btn" aria-label={tt("Dismiss")} onClick={() => setHideVerified(true)}><X size={14} /></button>
+          </div>
+        );
+      })()}
       {/* A handyman needs no state licence, so the section that asks for one
           is not drawn over them: an "Add their L&I number" row on somebody the
           account deliberately engaged without one reads as a requirement. */}
@@ -56216,6 +56246,11 @@ span.insp-cl-check{cursor:default}
    narrow box, because a card off the edge of a phone cannot be read. */
 /* One map per market: a row of market tabs over the map. It never wraps: on a
    phone it scrolls sideways inside itself, so the map stays where it is. */
+.doc-verified-note{display:flex;align-items:flex-start;gap:10px;padding:12px 14px;margin:0 0 18px;border:1px solid #1f7a4f;background:#e8f3ed;color:#145c3a;border-radius:3px}
+.doc-verified-note>div{flex:1;display:flex;flex-direction:column;gap:2px}
+.doc-verified-note b{font-size:15px}
+.doc-verified-note span{font-size:13.5px;color:var(--ink)}
+.doc-verified-note .link-btn{color:#145c3a}
 .map-markets{display:flex;gap:6px;overflow-x:auto;margin:0 0 12px;padding-bottom:2px;scrollbar-width:thin}
 .map-markets button{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 14px;border:1px solid var(--line);border-radius:3px;background:var(--card);color:var(--ink);font:inherit;font-size:14px;font-weight:600;white-space:nowrap;cursor:pointer}
 .map-markets button.on{background:var(--ink);border-color:var(--ink);color:#fff}

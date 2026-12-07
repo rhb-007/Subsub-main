@@ -15308,6 +15308,16 @@ refactor.
   design leaves the document awaiting review. `test:docverdictui` (11);
   swallowing the refusal fails three.
 
+- **A VERIFIED DOCUMENT IS CONFIRMED, AND YOU LAND ON THE REST OF THAT
+  CONTRACTOR'S PAPERWORK.** Asked for as *"confirm the verification ... and
+  redirect user to the rest of the compliance documents for that specific
+  subcontractor, not back out to subcontractor overview"*. After a saved Verify
+  the contractor's card opens on its Compliance tab with a green line: what was
+  verified, then what still waits on your review, or what is not on file yet, or
+  that everything is verified. A review opened from the assign window still
+  goes back to that window (verify, close, Select). A rejection still continues
+  into the send-back email. `test:docverdictui` (14); dropping the redirect
+  fails four.
 - **EACH COMPANY ON A JOB GETS ITS OWN APPOINTMENT.** Asked as *"if a job
   has 5 different work orders with multiple vendors, we need to schedule each
   of them individually, not one schedule for all work orders and all

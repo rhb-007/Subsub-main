@@ -1607,4 +1607,9 @@ export default {
   "Market name": "Nombre del mercado",
   "Save market": "Guardar mercado",
   "No markets yet, so you won't be matched to any jobs. Add one.": "Aún no tiene mercados, así que no se le asignará ningún trabajo. Agregue uno.",
+  "Document": "Documento",
+  "verified": "verificado",
+  "Still to review": "Falta revisar",
+  "Nothing else waits on your review. Not on file yet": "No queda nada por revisar. Aún no está en archivo",
+  "Every document they need is on file and verified.": "Todos los documentos que necesitan están en archivo y verificados.",
 };

@@ -164,7 +164,16 @@ try {
   await wait(1500);
   t.ck("the second press was sent", reviews.length === 2, String(reviews.length));
   t.ck("the window closes once it is saved", !(await reviewOpen(page)));
-  if (!(await contractRow(page))) await toCard(page);
+  const land = await page.evaluate(() => {
+    const card = [...document.querySelectorAll(".modal")].find((m) => m.querySelector("[data-pane]"));
+    const on = card?.querySelector('[data-pane="compliance"]');
+    const note = on?.querySelector("[data-doc-verified]");
+    return { card: !!card, compliance: !!on && getComputedStyle(on).display !== "none",
+      note: note?.innerText.replace(/\s+/g, " ").trim() || "" };
+  });
+  t.ck("it lands back on this contractor's card, on the Compliance tab", land.card && land.compliance, JSON.stringify(land));
+  t.ck("and confirms the verification there", /subcontractor agreement verified/i.test(land.note), land.note);
+  t.ck("and says what is left on their paperwork", /still to review|nothing else|every document/i.test(land.note), land.note);
   const after = await contractRow(page);
   t.ck("and the agreement reads verified", /verified/i.test(after || "") && !/awaiting review/i.test(after || ""), String(after));
   t.ck("nothing crashed", crashes.length === 0, crashes.join(" | "));
