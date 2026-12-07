@@ -43,8 +43,10 @@ import {
   PhoneIncoming,
   PhoneOutgoing, Mic, CalendarClock, Briefcase, Tag, FileSignature, GitMerge, Bookmark,
   Shuffle, Percent, SlidersHorizontal, Image as ImageIcon, Server,
+  CalendarPlus, CalendarDays,
 } from "lucide-react";
 import { api, getAuth, setAuth, clearAuth, clearStoredAuth, hasStoredAuth, logoUrl, API_BASE, IMPERSONATION_LAPSED } from "./lib/api";
+import { EVENT_KINDS, eventKindLabel, validEvent, eventErrText, eventWhenText, EVENT_RESPONSE_WORDS } from "../shared/crewevents.js";
 import { reviewMetrics, platformLabel, invitePlatforms, reviewErrText as custReviewErrText, reviewPathToken } from "../shared/reviews.js";
 import { inPool, shrinkPhoto } from "./lib/photoshrink.js";
 import { withDark } from "./lib/darkcss.js";
@@ -2879,6 +2881,9 @@ export default function SubSub() {
   // and without it saying yes to somebody showed up nowhere on this account.
   // Our own work at every client, not just the account we are standing in.
   const [myWork, setMyWork] = useState([]);
+  // 119. Events this seat's company is invited to: a contractor seat's on
+  // this account, a company's own team's from every account.
+  const [myEvents, setMyEvents] = useState([]);
   // Quotes. The account's outstanding questions, and the ones put to us.
   const [quoteReqs, setQuoteReqs] = useState([]);
   // 093. Slots held for a contractor who is not on SubSub yet.
@@ -4797,6 +4802,8 @@ export default function SubSub() {
   // hires, or its own crews. The two are both the labour, which is why they
   // share a page rather than taking a nav entry each.
   const [netView, setNetView] = useState("roster");
+  // 119. Hosting events for the companies on the roster: the team that runs it.
+  const mayHostEvents = ["admin", "pm"].includes(role) && can("contractors");
   const saveOwnCrews = async (crews) => {
     const prev = myCompany?.crews || [];
     setOwnCrewErr("");
@@ -5422,6 +5429,15 @@ export default function SubSub() {
   // an account switch like everything else, because the work does not change
   // but a row's `here` does -- and `here` is what decides which rows can be
   // answered from where we are standing.
+  const refreshMyEvents = useCallback(async () => {
+    if (!loggedIn) return;
+    try { setMyEvents((await api.myEvents())?.events || []); }
+    catch { setMyEvents([]); }
+  }, [loggedIn, currentAccountId]);
+  useEffect(() => { if (loggedIn) refreshMyEvents(); else setMyEvents([]); },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [loggedIn, currentAccountId]);
+  const answeredEvent = (id, response) => setMyEvents((xs) => xs.map((e) => (e.id === id ? { ...e, response } : e)));
   const refreshMyWork = useCallback(async () => {
     if (!loggedIn) return;
     try { setMyWork((await api.myWork())?.work || []); }
@@ -7576,7 +7592,11 @@ export default function SubSub() {
           onApproveJob={approveJob} onDeclineJob={declineJob} users={accountUsers}
           inspections={can("inspections") ? inspections : []}
           onOpenInspection={can("inspections") ? openInspection : null}
-          clientWork={clientWorkPanel}
+          clientWork={<>
+            {/* 119. A company's own team answers its invitations from home. */}
+            {myEvents.length > 0 && <MyEvents events={myEvents} onAnswered={answeredEvent} />}
+            {clientWorkPanel}
+          </>}
           runsAccount={runsTheAccount(role, membership)} />
       )}
 
@@ -7596,7 +7616,7 @@ export default function SubSub() {
               : subs.length === 0
                 ? "Nobody on your list yet."
                 : `${subs.length} on your list \u00b7 ${subs.filter(docsComplete).length} ready to schedule`}>
-            {can("contractors") && runsTheAccount(role, membership) && !(netView === "crews" && ownSub) && (
+            {can("contractors") && runsTheAccount(role, membership) && !(netView === "crews" && ownSub) && netView !== "events" && (
               <>
                 <button className="btn-solid" onClick={() => setInviteOpen(true)}>
                   <Mail size={15} /> Invite</button>
@@ -7612,19 +7632,31 @@ export default function SubSub() {
               own (ownSub): a crew belongs to a company, and an account nobody
               can hire has none. Saved through the account's own row, never
               patchSub, for the reason saveOwnCrews gives. */}
-          {ownSub && (
+          {/* 119. Events sit beside the roster: they are things the companies
+              on it are invited to, so the list of who to invite is right here. */}
+          {(ownSub || mayHostEvents) && (
             <div className="seg-tabs net-view" role="tablist">
-              <button role="tab" aria-selected={netView !== "crews"} className={netView !== "crews" ? "on" : ""}
+              <button role="tab" aria-selected={netView === "roster"} className={netView === "roster" ? "on" : ""}
                 onClick={() => setNetView("roster")}>
                 {rosterWords(account).Many} <span className="nv-n">{subs.length}</span>
               </button>
-              <button role="tab" aria-selected={netView === "crews"} className={netView === "crews" ? "on" : ""}
-                onClick={() => setNetView("crews")}>
-                My crews <span className="nv-n">{crewCount(ownSub)}</span>
-              </button>
+              {ownSub && (
+                <button role="tab" aria-selected={netView === "crews"} className={netView === "crews" ? "on" : ""}
+                  onClick={() => setNetView("crews")}>
+                  My crews <span className="nv-n">{crewCount(ownSub)}</span>
+                </button>
+              )}
+              {mayHostEvents && (
+                <button role="tab" aria-selected={netView === "events"} className={netView === "events" ? "on" : ""}
+                  data-net-events onClick={() => setNetView("events")}>
+                  Events
+                </button>
+              )}
             </div>
           )}
-          {netView === "crews" && ownSub ? (
+          {netView === "events" && mayHostEvents ? (
+            <CrewEventsView subs={subs} account={account} />
+          ) : netView === "crews" && ownSub ? (
             <>
               <MyCrews key={ownSub.id} embedded crews={ownSub.crews || []}
                 onSave={saveOwnCrews} saveErr={ownCrewErr} />
@@ -7636,7 +7668,7 @@ export default function SubSub() {
                   month. */}
               <section className="crew-cal">
                 <h3 className="form-sec">{tt("Days off")}</h3>
-                <MyCalendar rows={elsewhere.filter((m) => m.a.status === "accepted" || m.a.auto)}
+                <MyCalendar rows={elsewhere.filter((m) => m.a.status === "accepted" || m.a.auto)} events={myEvents}
                   crews={ownSub.crews || []}
                   onToggleCrewDay={toggleCrewDay} onToggleCrewAvailable={toggleCrewAvailable}
                   saveErr={ownCrewErr}
@@ -9127,6 +9159,7 @@ export default function SubSub() {
       {(can("portal") ? tab !== "account" && tab !== "inbox" : ownWork && tab === "portal") && (
         portalSub ? (
           <ContractorPortal weather={weather} sub={portalSub} jobs={jobs} pane={pane} aimAuto={aimAuto}
+            myEvents={myEvents} onAnsweredEvent={answeredEvent}
             /* NOTHING FROM THIS ACCOUNT'S OWN JOB LIST when the seat IS the
                account: those are jobs they hire OUT, not work they have been
                given. Everything they are owed arrives through `myWork`, which
@@ -40632,8 +40665,14 @@ const subName = (list, subId) =>
 // needs answering, and a day that has been and gone is spent. Same three
 // classes the other grid already defines, pointed at a different fact.
 function MyCalendar({ rows, onOpen, crews = [], onToggleCrewDay = null, onToggleCrewAvailable = null,
-  onGoCrews = null, saveErr = "" }) {
+  onGoCrews = null, saveErr = "", events = [] }) {
   const todayK = dayKey();
+  // 119. Events this company is invited to and has not turned down, on the
+  // same month as the work: the person deciding whether they can take
+  // Thursday needs to know Thursday is the holiday party.
+  const evByDay = {};
+  (events || []).filter((e) => !e.canceledAt && e.response !== "declined")
+    .forEach((e) => { (evByDay[e.date] ||= []).push(e); });
   // THE CREWS' DAYS OFF, READ THE WAY THE WORKER READS THEM (shared/crews.js):
   // a day is off only when every crew that is taking work has it off. One
   // crew on holiday is drawn as a mark, not as a closed day, because the
@@ -40788,7 +40827,8 @@ function MyCalendar({ rows, onOpen, crews = [], onToggleCrewDay = null, onToggle
                     a screen reader. */}
                 {off && <span className={`jc-off ${off}`} aria-hidden="true">{off === "off" ? tt("Off") : tt("Part")}</span>}
                 {site.length > 0 && <span className="jc-site" aria-hidden="true" />}
-                <span className="sr-only">{list.length
+                {(evByDay[k] || []).length > 0 && <span className="jc-evt" aria-hidden="true" title={evByDay[k].map((e) => e.title).join(", ")} />}
+                <span className="sr-only">{(evByDay[k] || []).length ? `${evByDay[k].map((e) => e.title).join(", ")}, ` : ""}{list.length
                   ? `${list.length === 1 ? tt("1 job") : tt("{n} jobs", { n: list.length })}, ${tone(list) === "open" ? tt("not all confirmed") : tt("confirmed")}`
                   : tt("nothing booked")}{off === "off" ? tt(", every crew off") : off === "part" ? tt(", some crews off") : ""}</span>
               </button>
@@ -40801,6 +40841,7 @@ function MyCalendar({ rows, onOpen, crews = [], onToggleCrewDay = null, onToggle
           <span><i className="jc-dot open" />{" "}{tt("Waiting on a yes")}</span>
           <span><i className="jc-dot done" />{" "}{tt("Been and gone")}</span>
           <span><i className="jc-sitekey" />{" "}{tt("On site (estimate)")}</span>
+          {(events || []).length > 0 && <span><i className="jc-evtkey" />{" "}{tt("Event")}</span>}
           {working.length > 0 && <span><i className="jc-offkey off" />{" "}{tt("Every crew off")}</span>}
           {working.length > 1 && <span><i className="jc-offkey part" />{" "}{tt("Some crews off")}</span>}
         </div>
@@ -40836,6 +40877,16 @@ function MyCalendar({ rows, onOpen, crews = [], onToggleCrewDay = null, onToggle
             {/* 079. The jobs this day falls inside, by their estimate --
                 "day 3 of 5" is what tells somebody they are already
                 committed, which a bare date never could. */}
+            {(evByDay[selected] || []).map((e) => (
+              <div key={`evt-${e.id}`} className="jcd-row jcd-evt" data-cal-event={e.id}>
+                <span className="jcd-time">{e.start ? eventWhenText(e, () => "").replace(/^, /, "") : tt("All day")}</span>
+                <span className="jcd-main">
+                  <span className="jcd-title">{e.title}</span>
+                  <span className="jcd-meta">{[e.kindLabel !== e.title ? tt(e.kindLabel) : null, e.host ? `${tt("From")} ${e.host}` : null, e.location,
+                    e.response === "pending" ? tt("No answer yet") : tt(EVENT_RESPONSE_WORDS[e.response])].filter(Boolean).join(" · ")}</span>
+                </span>
+              </div>
+            ))}
             {(onSite[selected] || []).map((x) => (
               <button key={`site-${x.m.job.id}-${x.m.trade}`} className="jcd-row jcd-site"
                 onClick={() => onOpen?.(x.m)}>
@@ -40848,7 +40899,7 @@ function MyCalendar({ rows, onOpen, crews = [], onToggleCrewDay = null, onToggle
                 </span>
               </button>
             ))}
-            {dayRows.length === 0 && !(onSite[selected] || []).length ? (
+            {dayRows.length === 0 && !(onSite[selected] || []).length && !(evByDay[selected] || []).length ? (
               <div className="dash-empty"><ClipboardList size={22} /><p>{tt("Nothing booked for this day.")}</p></div>
             ) : dayRows.map((x) => (
               <button key={`${x.m.job.id}-${x.m.trade}`} className="jcd-row"
@@ -41041,7 +41092,7 @@ function ContractorPortal({ weather = null, sub, jobs, pane, mine, elsewhere = [
   connectRequests = [], onRespondConnect, onReloadConnects, serviceCalls, onConfirmCall, changeOrders, onRespondCO, onVoidCO, onRequestChange, onOrderUniform, onGoDocs, onViewWO, onToggleCrewDay, onToggleCrewAvailable, onSetAutoSchedule, onSetWarranty, onSetCategories, onSetCaps, onUploadDoc, onDeleteDoc, onRespond, onSetCrews, onSetCoverage, crewSaveErr = "",
   overflowStanding, overflowOffers = [], onSetOverflowOptIn, onRespondOverflow,
   onAnswerVisit, onProposeVisit, onSuggestSpan = null, onGoPane, aimAuto = null, actAway = false,
-  seatSetup = false, onSaveSeatLicense = null, viewAsPreview = null }) {
+  seatSetup = false, onSaveSeatLicense = null, viewAsPreview = null, myEvents = [], onAnsweredEvent = null }) {
   const [sub2, setSub2] = useState("trades");
   // THE SAME SET-UP CARD AND PACK CARD A SUBCONTRACTOR'S OWN ACCOUNT HAS.
   // Asked for as "we need them to do the same things whenever they are on a
@@ -41230,6 +41281,7 @@ function ContractorPortal({ weather = null, sub, jobs, pane, mine, elsewhere = [
           the filter bar, is on My Jobs. */}
       {pane === "dashboard" && (
         <>
+          {!viewAsPreview && <MyEvents events={myEvents} onAnswered={onAnsweredEvent} />}
           {(changeOrders || []).filter((c) => c.status === "pending").length > 0 && (
             <section className="portal-sec">
               <h3><FilePlus2 size={15} />{" "}{tt("Change orders")}
@@ -41523,7 +41575,7 @@ function ContractorPortal({ weather = null, sub, jobs, pane, mine, elsewhere = [
       {onCal && (
         <>
           {jobTabs}
-          <MyCalendar rows={accepted} crews={sub.crews || []}
+          <MyCalendar rows={accepted} crews={sub.crews || []} events={viewAsPreview ? [] : myEvents}
             onToggleCrewDay={onToggleCrewDay} onToggleCrewAvailable={onToggleCrewAvailable}
             onGoCrews={onGoPane ? () => onGoPane("crews") : null} saveErr={crewSaveErr}
             onOpen={(m) => (m.elsewhere
@@ -42416,6 +42468,212 @@ function TermFields({ fields = [], terms = {}, onSet }) {
         </label>
       ))}
     </div>
+  );
+}
+
+// ---- 119. Internal events ------------------------------------------------
+//
+// The hosting side: an event is a holiday party, a review, a training day,
+// with a place and a time, sent to one company on the roster or many. The
+// list is upcoming first; a past or canceled one stays readable, because "we
+// did invite them" is what gets asked afterwards.
+const eventDay = (k) => niceDay(k);
+function CrewEventsView({ subs = [] }) {
+  const [events, setEvents] = useState(null);
+  const [err, setErr] = useState("");
+  const [form, setForm] = useState(null); // null | {} new | event to edit
+  const [canceling, setCanceling] = useState(null);
+  const [flash, setFlash] = useState("");
+  const load = async () => {
+    try { setEvents((await api.crewEvents()).events || []); setErr(""); }
+    catch (e) { setErr(eventErrText(e)); setEvents([]); }
+  };
+  useEffect(() => { load(); }, []);
+  const today = dayKey(new Date());
+  const live = (events || []).filter((e) => !e.canceledAt && e.date >= today).sort((a, b) => (a.date + (a.start || "")).localeCompare(b.date + (b.start || "")));
+  const past = (events || []).filter((e) => e.canceledAt || e.date < today);
+  return (
+    <div className="cev" data-crew-events>
+      <div className="cev-head">
+        <p className="note">Invite the companies on your roster to a holiday party, a performance review, a training day or a meeting. Each one is emailed, answers in SubSub, and gets it on their calendar.</p>
+        <button className="btn-solid" data-new-event onClick={() => setForm({})} disabled={!subs.length}><CalendarPlus size={15} /> New event</button>
+      </div>
+      {!subs.length && <p className="note">Add somebody to your roster first, then invite them here.</p>}
+      {flash && <p className="zipfill-ok" role="status">{flash}</p>}
+      {err && <p className="form-err" role="alert">{err} <button className="link-btn" onClick={load}>Try again</button></p>}
+      {events === null ? <p className="note">Loading…</p> : (<>
+        <h3 className="form-sec">Coming up</h3>
+        {!live.length && <div className="cov-preview market-empty"><CalendarDays size={14} /><em>Nothing coming up. Press New event to invite your {subs.length === 1 ? "company" : "companies"}.</em></div>}
+        <ul className="cev-list">{live.map((e) => <CrewEventRow key={e.id} ev={e} onEdit={() => setForm(e)} onCancel={() => setCanceling(e)} />)}</ul>
+        {past.length > 0 && (<>
+          <h3 className="form-sec">Past and canceled</h3>
+          <ul className="cev-list cev-past">{past.map((e) => <CrewEventRow key={e.id} ev={e} />)}</ul>
+        </>)}
+      </>)}
+      {form && <CrewEventForm subs={subs} existing={form.id ? form : null} onCancel={() => setForm(null)}
+        onSaved={(ev, created) => { setForm(null); setFlash(created ? `Invited ${ev.invites.length} ${ev.invites.length === 1 ? "company" : "companies"} to ${ev.title}.` : `Saved ${ev.title}.`); load(); }} />}
+      {canceling && (
+        <ConfirmRemove name={canceling.title} what="event" verb="Cancel"
+          consequence={`Everybody invited who hasn't said no is emailed that it's canceled, and it comes off their calendars. It stays in your list, marked canceled.`}
+          onConfirm={async () => { await api.cancelCrewEvent(canceling.id); setCanceling(null); setFlash(`Canceled ${canceling.title}.`); load(); }}
+          onCancel={() => setCanceling(null)} />
+      )}
+    </div>
+  );
+}
+
+function CrewEventRow({ ev, onEdit = null, onCancel = null }) {
+  const n = (r) => ev.invites.filter((i) => i.response === r).length;
+  return (
+    <li className={`cev-row ${ev.canceledAt ? "is-canceled" : ""}`} data-crew-event={ev.id}>
+      <div className="cev-main">
+        <div className="cev-top"><b>{ev.title}</b>{ev.kindLabel !== ev.title && <span className="tn-chip">{ev.kindLabel}</span>}
+          {ev.canceledAt && <span className="tn-chip cev-canceled">Canceled</span>}</div>
+        <span className="cev-when"><Clock size={13} /> {eventWhenText(ev, eventDay)}</span>
+        {ev.location && <span className="cev-when"><MapPin size={13} /> {ev.location}</span>}
+        <span className="cev-tally" data-event-tally>{n("going")} going · {n("declined")} can't make it · {n("pending")} no answer yet</span>
+        <ul className="cev-invites">
+          {ev.invites.map((i) => (
+            <li key={i.companyId} className={`cev-inv cev-${i.response}`}>{i.company || "A company"} <span>{EVENT_RESPONSE_WORDS[i.response]}</span></li>
+          ))}
+        </ul>
+      </div>
+      {(onEdit || onCancel) && (
+        <div className="cev-acts">
+          {onEdit && <button className="btn-ghost" data-edit-event onClick={onEdit}><Pencil size={14} /> Edit</button>}
+          {onCancel && <button className="btn-ghost" data-cancel-event onClick={onCancel}><X size={14} /> Cancel event</button>}
+        </div>
+      )}
+    </li>
+  );
+}
+
+function CrewEventForm({ subs, existing = null, onCancel, onSaved }) {
+  const [f, setF] = useState(() => existing
+    ? { kind: existing.kind, title: existing.title, date: existing.date, start: existing.start || "", end: existing.end || "",
+        location: existing.location || "", notes: existing.notes || "", companyIds: existing.invites.map((i) => i.companyId) }
+    : { kind: "holiday_party", title: "", date: "", start: "", end: "", location: "", notes: "", companyIds: [] });
+  const [q, setQ] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  // Keep the length when the start moves, the rule the visit form follows.
+  const setStart = (e) => {
+    const v = e.target.value;
+    const len = f.start && f.end ? (toMin(f.end) - toMin(f.start)) : 120;
+    setF({ ...f, start: v, end: v ? fromMin(Math.min(toMin(v) + len, 23 * 60 + 59)) : "" });
+  };
+  const shown = subs.filter((s) => !q.trim() || String(s.company || "").toLowerCase().includes(q.trim().toLowerCase()));
+  const toggle = (id) => setF({ ...f, companyIds: f.companyIds.includes(id) ? f.companyIds.filter((x) => x !== id) : [...f.companyIds, id] });
+  const allOn = shown.length > 0 && shown.every((s) => f.companyIds.includes(s.id));
+  const v = validEvent(f);
+  const save = async () => {
+    if (!v.ok) { setErr(eventErrText(v)); return; }
+    setBusy(true); setErr("");
+    try {
+      const r = existing ? await api.updateCrewEvent(existing.id, f) : await api.createCrewEvent(f);
+      onSaved(r.event, !existing);
+    } catch (e) { setErr(eventErrText(e)); }
+    finally { setBusy(false); }
+  };
+  return (
+    <Modal onClose={onCancel} wide>
+      <div className="form cev-form" data-event-form>
+        <h2>{existing ? "Edit event" : "New event"}</h2>
+        <p className="form-sub">{existing
+          ? "Companies you add are invited. Companies you take off are told they don't need to go. If the time, date or place moves, everybody still invited is told."
+          : "Everybody you pick is emailed and gets it on their calendar."}</p>
+        <div className="form-row">
+          <label className="fld"><span>What kind of event</span>
+            <select value={f.kind} onChange={set("kind")} data-event-kind>
+              {EVENT_KINDS.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
+            </select></label>
+          <label className="fld"><span>Name</span>
+            <input value={f.title} onChange={set("title")} placeholder={eventKindLabel(f.kind)} maxLength={120} data-event-title /></label>
+        </div>
+        <div className="form-row cev-when-row">
+          <label className="fld"><span>Date</span><input type="date" value={f.date} min={existing ? undefined : dayKey(new Date())} onChange={set("date")} data-event-date /></label>
+          <label className="fld"><span>Starts</span><input type="time" value={f.start} onChange={setStart} data-event-start /></label>
+          <label className="fld"><span>Ends</span><input type="time" value={f.end} onChange={set("end")} data-event-end /></label>
+        </div>
+        <span className="fld-note">Leave the times blank for an all-day event.</span>
+        <label className="fld"><span>Where</span>
+          <input value={f.location} onChange={set("location")} placeholder="An address, or our office" maxLength={300} data-event-location /></label>
+        <label className="fld"><span>Notes for them (optional)</span>
+          <textarea rows={3} value={f.notes} onChange={set("notes")} maxLength={2000} placeholder="Bring your crew. Lunch is on us." data-event-notes /></label>
+        <div className="cev-pick">
+          <div className="cev-pick-head">
+            <b>Who's invited</b><span className="note">{f.companyIds.length} picked</span>
+            <button type="button" className="link-btn" data-event-all onClick={() => setF({ ...f, companyIds: allOn
+              ? f.companyIds.filter((x) => !shown.some((s) => s.id === x))
+              : [...new Set([...f.companyIds, ...shown.map((s) => s.id)])] })}>{allOn ? "Clear these" : q.trim() ? "Pick these" : "Pick everybody"}</button>
+          </div>
+          {subs.length > 8 && <div className="search-input"><Search size={15} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a company" aria-label="Find a company" /></div>}
+          <ul className="cev-pick-list">
+            {shown.map((s) => (
+              <li key={s.id}><label className="cev-pick-row">
+                <input type="checkbox" checked={f.companyIds.includes(s.id)} onChange={() => toggle(s.id)} data-event-pick={s.id} />
+                <span>{s.company}</span>
+              </label></li>
+            ))}
+          </ul>
+        </div>
+        {err && <p className="form-err" role="alert">{err}</p>}
+        <div className="form-actions">
+          <button className="btn-ghost" onClick={onCancel}>Back</button>
+          <button className="btn-solid" disabled={busy || !v.ok} data-event-save onClick={save}>
+            {busy ? "Saving…" : existing ? "Save changes" : f.companyIds.length ? `Invite ${f.companyIds.length} ${f.companyIds.length === 1 ? "company" : "companies"}` : "Invite"}</button>
+        </div>
+        {!v.ok && !err && (f.date || f.companyIds.length) ? <p className="fld-note">{eventErrText(v)}</p> : null}
+      </div>
+    </Modal>
+  );
+}
+const toMin = (hhmm) => { const [h, m] = String(hhmm).split(":").map(Number); return h * 60 + m; };
+const fromMin = (t) => `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
+
+// The invited side: what this company has been asked to, with the answer one
+// press away. Drawn only when there is something on it.
+function MyEvents({ events, onAnswered }) {
+  const [busy, setBusy] = useState("");
+  const [err, setErr] = useState("");
+  const today = dayKey(new Date());
+  const shown = (events || []).filter((e) => !e.canceledAt && e.date >= today);
+  if (!shown.length) return null;
+  const answer = async (ev, response) => {
+    setBusy(ev.id + response); setErr("");
+    try { await api.respondEvent(ev.id, response); onAnswered?.(ev.id, response); }
+    catch (e) { setErr(eventErrText(e)); }
+    finally { setBusy(""); }
+  };
+  return (
+    <section className="portal-panel my-events" data-my-events>
+      <h4><CalendarDays size={15} /> {tt("Events you're invited to")}</h4>
+      {err && <p className="form-err" role="alert">{err}</p>}
+      <ul className="cev-list">
+        {shown.map((e) => (
+          <li key={e.id} className="cev-row" data-my-event={e.id}>
+            <div className="cev-main">
+              <div className="cev-top"><b>{e.title}</b>{e.kindLabel !== e.title && <span className="tn-chip">{tt(e.kindLabel)}</span>}</div>
+              <span className="cev-when">{tt("From")}{" "}{e.host}</span>
+              <span className="cev-when"><Clock size={13} /> {eventWhenText(e, eventDay)}</span>
+              {e.location && <span className="cev-when"><MapPin size={13} /> {e.location}</span>}
+              {e.notes && <span className="cev-notes">{e.notes}</span>}
+            </div>
+            <div className="cev-acts">
+              {e.response === "pending" ? (<>
+                <button className="btn-solid" data-event-going disabled={!!busy} onClick={() => answer(e, "going")}><Check size={14} /> {tt("Going")}</button>
+                <button className="btn-ghost" data-event-decline disabled={!!busy} onClick={() => answer(e, "declined")}>{tt("Can't make it")}</button>
+              </>) : (<>
+                <span className={`tn-chip cev-${e.response}`} data-event-answer>{tt(EVENT_RESPONSE_WORDS[e.response])}</span>
+                <button className="link-btn" disabled={!!busy} onClick={() => answer(e, e.response === "going" ? "declined" : "going")}>
+                  {e.response === "going" ? tt("Can't make it after all") : tt("Going after all")}</button>
+              </>)}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -55720,6 +55978,42 @@ span.insp-cl-check{cursor:default}
 .jcal-cell.on-site{background:#eef6f1;border-color:#cfe3d7}
 .jc-site{position:absolute;left:4px;right:4px;bottom:4px;height:4px;border-radius:3px;background:var(--brand);opacity:.55}
 .jc-sitekey{display:inline-block;width:14px;height:4px;border-radius:3px;background:var(--brand);opacity:.55}
+/* 119. An event on the month: a small violet square in the cell's corner,
+   violet because amber means waiting and green means work. */
+.jc-evt{position:absolute;top:5px;right:5px;width:8px;height:8px;border-radius:2px;background:#6d4bc4}
+.jc-evtkey{display:inline-block;width:8px;height:8px;border-radius:2px;background:#6d4bc4}
+.jcd-evt{border-left:3px solid #6d4bc4;cursor:default}
+.cev-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap;margin:6px 0 14px}
+.cev-head .note{flex:1 1 320px;margin:0}
+.cev-list{list-style:none;margin:0 0 18px;padding:0;display:flex;flex-direction:column;gap:10px}
+.cev-row{display:flex;gap:14px;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;
+  background:var(--card);border:1px solid var(--line);border-radius:3px;padding:14px 16px}
+.cev-row.is-canceled{opacity:.7}
+.cev-main{display:flex;flex-direction:column;gap:5px;min-width:0;flex:1 1 320px}
+.cev-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cev-top b{font-size:15.5px}
+.cev-when{display:flex;align-items:center;gap:6px;font-size:13.5px;color:var(--ink-soft)}
+.cev-notes{font-size:13.5px;color:var(--ink);white-space:pre-wrap}
+.cev-tally{font-size:12.5px;color:var(--ink-soft);margin-top:4px}
+.cev-invites{list-style:none;margin:2px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+.cev-inv{font-size:12.5px;border:1px solid var(--line);border-radius:999px;padding:3px 10px;background:var(--paper)}
+.cev-inv span{color:var(--ink-soft);margin-left:4px}
+.cev-inv.cev-going{border-color:var(--brand)}
+.cev-inv.cev-declined{opacity:.75}
+.cev-acts{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.tn-chip.cev-going{color:var(--brand)}
+.tn-chip.cev-canceled{color:#b5442e}
+.cev-when-row{grid-template-columns:repeat(3,minmax(0,1fr))}
+.cev-pick{border:1px solid var(--line);border-radius:3px;padding:12px;margin:8px 0}
+.cev-pick-head{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.cev-pick-head .note{margin:0}
+.cev-pick-head .link-btn{margin-left:auto}
+.cev-pick .search-input{margin-bottom:8px}
+.cev-pick-list{list-style:none;margin:0;padding:0;max-height:260px;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:4px 12px}
+.cev-pick-row{display:flex;align-items:center;gap:10px;min-height:40px;font-size:14.5px;cursor:pointer}
+.cev-pick-row input{width:20px;height:20px;flex:none}
+.my-events h4{display:flex;align-items:center;gap:8px}
+@media (max-width:560px){.cev-when-row{grid-template-columns:1fr}.cev-acts{width:100%}}
 .jcd-site{background:#eef6f1;border-color:#cfe3d7}
 .jcd-site .jcd-time{color:var(--brand)}
 

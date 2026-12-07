@@ -249,6 +249,36 @@ ${NOREPLY}`;
   };
 }
 
+// 119. An internal event: invited, changed, canceled, or taken off it.
+function crewEventEmailRaw({ firstName = "", company = "", account, title, kindLabel = "", when, location = null,
+  notes = null, link = null, change = "new" }) {
+  const who = account?.name || "our team";
+  const lead = change === "canceled" ? `${who} canceled ${title}.`
+    : change === "changed" ? `${who} changed the details for ${title}.`
+    : change === "uninvited" ? `${who} took ${company || "your company"} off the list for ${title}, so you don't need to go.`
+    : `${who} invited ${company || "you"} to ${title}${kindLabel && kindLabel !== title ? ` (${kindLabel.toLowerCase()})` : ""}.`;
+  const details = change === "uninvited" ? "" : [`When: ${when}`, location ? `Where: ${location}` : null,
+    notes && change !== "canceled" ? `\n${notes}` : null].filter(Boolean).join("\n");
+  const ask = change === "new" || change === "changed"
+    ? (link ? `\n\nLet them know if you can make it:\n  ${link}` : "\n\nReply to them to say if you can make it.")
+    : "";
+  const text = `Hi ${firstName || company || "there"},
+
+${lead}${details ? `\n\n${details}` : ""}${ask}
+
+-- ${who}
+
+${NOREPLY}`;
+  return {
+    subject: change === "canceled" ? `Canceled: ${title}`
+      : change === "changed" ? `Updated: ${title}`
+      : change === "uninvited" ? `No longer needed: ${title}`
+      : `${who} invited you: ${title}`,
+    text,
+    html: textToHtml(text, link),
+  };
+}
+
 // A certificate is running out, or has.
 //
 // Sent to the SUBCONTRACTOR, because they are the only party who can fix it.
@@ -1834,6 +1864,7 @@ export const docPackEmail = notice("doc_pack", docPackEmailRaw);
 export const docRenewedEmail = notice("doc_renewed", docRenewedEmailRaw);
 export const docInboxEmail = notice("doc_inbox", docInboxEmailRaw);
 export const agreementSentEmail = notice("agreement_sent", agreementSentEmailRaw);
+export const crewEventEmail = notice("crew_event", crewEventEmailRaw);
 export const autoScheduleRequestEmail = notice("auto_schedule_request", autoScheduleRequestEmailRaw);
 export const workOrderIssuedEmail = notice("wo_issued", workOrderIssuedEmailRaw);
 export const overflowPostEmail = notice("overflow_post", overflowPostEmailRaw);

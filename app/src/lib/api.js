@@ -467,6 +467,13 @@ export const api = {
   patchReview: (id, body) => request(`/reviews/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) }),
   deleteReview: (id) => request(`/reviews/${encodeURIComponent(id)}`, { method: "DELETE" }),
   draftReviewReply: (id) => request(`/reviews/${encodeURIComponent(id)}/draft-reply`, { method: "POST" }),
+  // 119. Internal events for the companies on a roster.
+  crewEvents: () => request("/crew-events"),
+  createCrewEvent: (body) => request("/crew-events", { method: "POST", body: JSON.stringify(body) }),
+  updateCrewEvent: (id, body) => request(`/crew-events/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) }),
+  cancelCrewEvent: (id) => request(`/crew-events/${encodeURIComponent(id)}/cancel`, { method: "POST", body: "{}" }),
+  myEvents: () => request("/my-events"),
+  respondEvent: (id, response) => request(`/my-events/${encodeURIComponent(id)}/respond`, { method: "POST", body: JSON.stringify({ response }) }),
   reviewInvite: (leadId, channel = "email") => request(`/sales-leads/${encodeURIComponent(leadId)}/review-invite`, { method: "POST", body: JSON.stringify({ channel }) }),
   publicReview: (token) => request(`/public/review/${encodeURIComponent(token)}`),
   publicProposal: (token) => request(`/public/proposal/${encodeURIComponent(token)}`),

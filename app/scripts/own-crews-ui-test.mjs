@@ -128,7 +128,9 @@ try {
   const netTabs = await page.evaluate(() => [...document.querySelectorAll(".net-view button")]
     .map((b) => ({ t: b.innerText.trim(), on: b.classList.contains("on") })));
   t.ck("the roster page has a My crews tab",
-    netTabs.length === 2 && /^Subcontractors/.test(netTabs[0].t) && /^My crews/.test(netTabs[1].t) && netTabs[1].on,
+    // 119 added Events beside them, so it is the roster, then My crews, then Events.
+    netTabs.length === 3 && /^Subcontractors/.test(netTabs[0].t) && /^My crews/.test(netTabs[1].t) && netTabs[1].on
+      && /^Events/.test(netTabs[2].t),
     JSON.stringify(netTabs));
   t.ck("with the crew editor on it", /Save crews/.test(txt), txt.slice(0, 200));
   t.ck("and the days-off month under it", /Days off/.test(txt) && !!(await page.$(".crew-cal .jcal-grid")),
@@ -290,8 +292,12 @@ try {
   await wait(900);
   const pmHead = await v2.page.evaluate(() => (document.querySelector(".ss-main")?.innerText || "").slice(0, 300));
   t.ck("its roster page opened", /Contractors/.test(pmHead), pmHead.slice(0, 120));
-  t.ck("and carries no My crews tab, because it has no company of its own",
-    !(await v2.page.$(".net-view")), pmHead.slice(0, 120));
+  {
+    // No company of its own, so no My crews; it still hosts events (119).
+    const tabs = await v2.page.evaluate(() => [...document.querySelectorAll(".net-view button")].map((b) => b.innerText.trim()));
+    t.ck("and carries no My crews tab, because it has no company of its own",
+      !tabs.some((x) => /^My crews/.test(x)) && tabs.some((x) => /^Events/.test(x)), JSON.stringify(tabs));
+  }
   await v2.ctx.close();
 } finally {
   await browser.close();

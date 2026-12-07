@@ -18439,6 +18439,54 @@ refactor.
   **ZIPs keep their 500 cap**, because one radius can name thousands of them.
   `test:markets` saves 400 towns; putting the cap back fails it.
 
+- **AN ACCOUNT CAN INVITE THE COMPANIES ON ITS ROSTER TO AN EVENT THAT IS NOT
+  A JOB, AND IT GOES ON THEIR CALENDARS BESIDE THEIR JOBS.** Asked for as
+  *"internal events for Subcontractors, holiday party, performance review,
+  training, etc ... inviting one sub or many ... added to their internal
+  calendar as well as whatever integration calendar they have setup"*.
+  Migration 119 (`crew_events`, `crew_event_invites`), `app/shared/crewevents.js`.
+
+  - **The hosting side is an Events tab on the roster page**, beside the roster
+    and My crews, for an admin or project manager. *New event* asks what kind
+    (`EVENT_KINDS`: holiday party, performance review, training, safety
+    meeting, team meeting, other), a name, a date, an optional start and end
+    (blank is all day; the end follows the start the way the visit form's
+    does), a place, notes, and who: a checklist of the roster with *Pick
+    everybody*. Each event lists every invited company with its answer and the
+    counts. Edit and *Cancel event* (asks first) sit on each upcoming one.
+  - **Only companies on this account's roster can be invited**, read with
+    `onRosterSql`, so a removed or paused company is refused (`not_on_roster`,
+    naming the ids) on create and on edit.
+  - **Each invited company is emailed** (`crew_event`, on the console's
+    Notifications screen): a contractor seat on the hosting account, the
+    admins and project managers of the company's own account, and, for a
+    company nobody signs in as, the address on its record. Once per address,
+    by each person's email setting. A change of date, time or place emails
+    everybody still invited who has not said no; a company taken off is told it
+    need not go; canceling emails those who had not said no, once.
+  - **The invited side answers Going or Can't make it** on their dashboard
+    (*Events you're invited to*): a contractor seat's portal dashboard, and a
+    subcontractor account's own dashboard, which sees invitations from every
+    account. The answer can be changed. `GET /api/my-events` and
+    `POST /api/my-events/:id/respond`, refused for a company not invited and
+    for a canceled event.
+  - **On their calendars.** A violet mark on that day of the contractor's
+    month and a row in the day panel (My Jobs -> Calendar, and the roster
+    page's My crews month), and on the SubSub Jobs calendar in Google and
+    Outlook and the Apple feed, through `gcalItemsFor`, so every feed gets
+    it from one place. Titled *SubSub Event:* so it is never read as a job; not
+    answered yet is marked *(invited)* and transparent (it does not show them
+    busy); declined or canceled comes off. The hosting team gets it too,
+    marked *(hosting)*. Calendars are synced straight after each change.
+  - **Canceled, never deleted**, because *we did invite them* is what gets
+    asked afterwards.
+
+  `test:crewevents` (33) and `test:creweventsui` (17). Mutations fire on the
+  roster check (5), the declined filter (1) and the dashboard panel and
+  calendar mark (5). `test:owncrewsui` pinned a two-tab roster page and was
+  moved to the new rule. **Paste 119** before events can be made.
+  **Not verified here:** a live Google or Outlook write.
+
 ## Working here
 
 - The app is `app/` (Vite + React, one large `App.tsx`), the API is

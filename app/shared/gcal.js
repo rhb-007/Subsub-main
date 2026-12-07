@@ -93,6 +93,7 @@ const addDays = (k, n) => {
 // often than a SubSub login is, so it carries what the work IS and not who
 // the people are -- that is one tap away in SubSub.
 export function eventFor(item, tz) {
+  if (item.kind === "crew_event") return crewEventFor(item, tz);
   const zone = validTimeZone(tz) || "UTC";
   const proposed = item.status !== "confirmed";
   const summary = `${GCAL_SUMMARY_PREFIX}: ${String(item.title || "Job").slice(0, 160)}`
@@ -119,6 +120,38 @@ export function eventFor(item, tz) {
     start, end,
     transparency: proposed ? "transparent" : "opaque",
     extendedProperties: { private: { subsubVisit: String(item.visitId) } },
+  };
+  if (item.address) ev.location = String(item.address).slice(0, 300);
+  return ev;
+}
+
+// 119. AN INTERNAL EVENT -- a holiday party, a review, a training day -- on
+// the same calendar as the jobs, because the person reading their day needs
+// both, and titled by what it is so it is never read as a job. Not answered
+// yet is on it and TRANSPARENT, the rule a proposed visit follows: it should
+// not show them busy for something they have not said yes to. A declined or
+// canceled one is never handed here at all.
+function crewEventFor(item, tz) {
+  const zone = validTimeZone(tz) || "UTC";
+  const pending = item.response === "pending";
+  const summary = `SubSub Event: ${String(item.title || "Event").slice(0, 160)}`
+    + (item.hosting ? " (hosting)" : pending ? " (invited)" : "");
+  const lines = [];
+  if (item.kindLabel) lines.push(item.kindLabel);
+  if (item.client) lines.push(item.hosting ? "Your event" : `From: ${item.client}`);
+  if (item.notes) lines.push(String(item.notes).slice(0, 600));
+  if (pending && !item.hosting) lines.push("Invited -- answer it in SubSub.");
+  if (item.link) lines.push(item.link);
+  lines.push("Added by SubSub. Changes made here are replaced the next time SubSub syncs.");
+  const timed = TIME_RE.test(String(item.start || ""));
+  const endTime = TIME_RE.test(String(item.end || "")) && item.end > item.start ? item.end : null;
+  const ev = {
+    summary,
+    description: lines.join("\n"),
+    start: timed ? { dateTime: `${item.date}T${item.start}:00`, timeZone: zone } : { date: item.date },
+    end: timed ? { dateTime: `${item.date}T${endTime || plusHour(item.start)}:00`, timeZone: zone } : { date: addDays(item.date, 1) },
+    transparency: pending && !item.hosting ? "transparent" : "opaque",
+    extendedProperties: { private: { subsubEvent: String(item.eventId) } },
   };
   if (item.address) ev.location = String(item.address).slice(0, 300);
   return ev;

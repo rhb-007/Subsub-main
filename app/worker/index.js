@@ -193,6 +193,7 @@ import { normalizeCode, mintCode, CODE_LENGTH, isChannel, isGcKind, referrerKind
 import { checkView, bondView, insuranceView, licenseActive, nextStoredCheck, licenseReminderDue,
   LICENSE_CHASE_AT } from "../shared/licensecheck.js";
 import { validCrews, offDays, isOffOn } from "../shared/crews.js";
+import { validEvent, eventKindLabel, eventWhenText, EVENT_RESPONSES } from "../shared/crewevents.js";
 import { validSpan, spanView, busyFromSpans, spanDates, spanDaysFrom, isDayKey } from "../shared/span.js";
 import { mintSlug, isSlug, passportUrl, validPassportEdit, publicPassport, passportBadge,
   ACCESS_KINDS as PASSPORT_ACCESS_KINDS, openableKinds, ACCESS_MESSAGE_MAX, accessMove, MAX_PHOTOS as PASSPORT_MAX_PHOTOS,
@@ -10672,6 +10673,7 @@ export function missingSchema(err) {
   if (/\bsales_markets\b/i.test(m)) return "112_markets";
   if (/\b(sales_estimate_extras|estimate_branding|market_mirror|estimate_jobs)\b/i.test(m)) return "114_estimates_mirror";
   if (/\b(review_links|review_invites|review_entries)\b/i.test(m)) return "118_reviews";
+  if (/\b(crew_events|crew_event_invites)\b/i.test(m)) return "119_crew_events";
   if (/\b(sales_proposals|lead_claims|crm_settings|lead_meta|crm_views|lead_files|crm_aftercare|crm_commissions)\b/i.test(m)) return "113_crm_plus";
   if (/\blead_followups\b|crm_templates has no column named channel/i.test(m)) return "111_crm_channels";
   if (/\b(sales_deals|lead_opt_outs|lead_unsub_tokens|crm_templates|crm_sequences|crm_enrollments)\b/i.test(m)) return "110_crm_selling";
@@ -33564,7 +33566,43 @@ async function gcalItemsFor(env, userId) {
       add(rows, false);
     }
   }
+  // 119. Internal events: the ones this seat's company is invited to and has
+  // not turned down, and for the team that hosts them, every one they host.
+  try {
+    for (const it of await crewEventItemsFor(env, seats || [], lo, hi)) if (!out.has(it.visitId)) out.set(it.visitId, it);
+  } catch (err) { if (!missingSchema(err)) throw err; }
   return [...out.values()];
+}
+
+async function crewEventItemsFor(env, seats, lo, hi) {
+  const items = new Map();
+  const put = (r, hosting) => {
+    const key = `cev_${r.id}`;
+    if (items.has(key) && !hosting) return;
+    items.set(key, { kind: "crew_event", visitId: key, eventId: r.id, title: r.title, address: r.location,
+      date: r.date, start: r.start_time, end: r.end_time, status: "confirmed", client: r.host,
+      kindLabel: eventKindLabel(r.kind), notes: r.notes, response: hosting ? "going" : r.response, hosting,
+      link: `${APP_ORIGIN}/` });
+  };
+  const base = `SELECT e.*, a.name AS host FROM crew_events e JOIN accounts a ON a.id = e.account_id
+                 WHERE e.canceled_at IS NULL AND e.date BETWEEN ? AND ?`;
+  for (const s of seats) {
+    const company = s.role === "contractor" ? s.company_id : ["admin", "pm"].includes(s.role) ? s.own_company : null;
+    if (company) {
+      const { results } = await env.DB.prepare(
+        `SELECT e.*, a.name AS host, i.response FROM crew_events e JOIN accounts a ON a.id = e.account_id
+           JOIN crew_event_invites i ON i.event_id = e.id AND i.company_id = ?
+          WHERE e.canceled_at IS NULL AND e.date BETWEEN ? AND ? AND i.response <> 'declined'
+            ${s.role === "contractor" ? "AND e.account_id = ?" : ""}`)
+        .bind(...(s.role === "contractor" ? [company, lo, hi, s.account_id] : [company, lo, hi])).all();
+      for (const r of results || []) put(r, false);
+    }
+    if (["admin", "pm"].includes(s.role)) {
+      const { results } = await env.DB.prepare(`${base} AND e.account_id = ?`).bind(lo, hi, s.account_id).all();
+      for (const r of results || []) put(r, true);
+    }
+  }
+  return [...items.values()];
 }
 
 // WRITE A LIST OF EVENTS TO ONE OF SUBSUB'S CALENDARS: what changed is
@@ -34446,6 +34484,315 @@ export async function msSweep(env) {
     throw err;
   }
 }
+
+// ---------------------------------------------------------------------------
+// 119. INTERNAL EVENTS for the companies on a roster: a holiday party, a
+// performance review, a training day. The hosting account's admin or project
+// manager invites one company or many, on its own roster only; each invited
+// company is emailed, sees it in SubSub and answers it, and it is on every
+// calendar SubSub keeps for them (Google, Outlook, Apple) beside their jobs.
+// Canceled, never deleted.
+// ---------------------------------------------------------------------------
+
+const crewEventGuard = async (c, fn) => {
+  try { return await fn(); }
+  catch (err) {
+    const m = missingSchema(err);
+    if (m) return c.json({ error: "migration_needed", migration: m }, 503);
+    throw err;
+  }
+};
+
+const crewEventToJs = (e, invites = []) => ({
+  id: e.id, accountId: e.account_id, kind: e.kind, kindLabel: eventKindLabel(e.kind), title: e.title,
+  location: e.location || null, date: e.date, start: e.start_time || null, end: e.end_time || null,
+  notes: e.notes || null, createdBy: e.created_by || null, createdAt: e.created_at, updatedAt: e.updated_at || null,
+  canceledAt: e.canceled_at || null,
+  invites: invites.map((i) => ({ companyId: i.company_id, company: i.company || null, response: i.response,
+    respondedAt: i.responded_at || null, emailedAt: i.emailed_at || null })),
+});
+
+async function crewEventInvites(env, eventIds) {
+  if (!eventIds.length) return new Map();
+  const { results } = await env.DB.prepare(
+    `SELECT i.*, c.company FROM crew_event_invites i LEFT JOIN companies c ON c.id = i.company_id
+      WHERE i.event_id IN (${eventIds.map(() => "?").join(",")}) ORDER BY c.company`).bind(...eventIds).all();
+  const m = new Map();
+  for (const r of results || []) { if (!m.has(r.event_id)) m.set(r.event_id, []); m.get(r.event_id).push(r); }
+  return m;
+}
+
+// The people at one invited company, and where each of them answers from: a
+// contractor seat on the hosting account answers there; somebody on the
+// company's own account answers from home.
+async function crewEventPeople(env, hostId, companyId) {
+  const { results } = await env.DB.prepare(
+    `SELECT DISTINCT u.id, u.name, u.email, u.notify, m.role, m.account_id
+       FROM memberships m JOIN users u ON u.id = m.user_id LEFT JOIN accounts a ON a.id = m.account_id
+      WHERE (m.role = 'contractor' AND m.company_id = ? AND m.account_id = ?)
+         OR (m.role IN ('admin','pm') AND a.company_id = ?)`).bind(companyId, hostId, companyId).all();
+  return results || [];
+}
+
+// Email each invited company: new, changed or canceled. Once per address,
+// by each person's email setting; a company nobody signs in as is written to
+// at the address on its record. Never fails the caller.
+async function crewEventNotify(env, { event, host, companyIds, change }) {
+  let sent = 0;
+  try {
+    for (const companyId of companyIds) {
+      const co = await env.DB.prepare(`SELECT company, contact, email FROM companies WHERE id = ?`).bind(companyId).first();
+      if (!co) continue;
+      const people = await crewEventPeople(env, host.id, companyId);
+      const seen = new Set();
+      const targets = [];
+      for (const u of people) {
+        const to = realEmail(u.email);
+        if (!to || !notifyOf(u).email) continue;
+        const k = to.trim().toLowerCase();
+        if (seen.has(k)) continue;
+        seen.add(k);
+        targets.push({ to, first: String(u.name || "").split(" ")[0],
+          link: u.account_id === host.id ? `${accountOrigin(host)}/?open=events` : `${APP_ORIGIN}/?open=events` });
+      }
+      if (!people.length && realEmail(co.email)) {
+        targets.push({ to: co.email, first: String(co.contact || "").split(" ")[0], link: null });
+      }
+      for (const t of targets) {
+        const mail = MAIL.crewEventEmail({ firstName: t.first, company: co.company, account: host,
+          title: event.title, kindLabel: eventKindLabel(event.kind), when: eventWhenText(event, niceDayUtc),
+          location: event.location, notes: event.notes, link: t.link, change });
+        const result = await sendEmail(env, { to: t.to, notice: mail.notice, subject: mail.subject, text: mail.text, html: mail.html });
+        await logMail(env, { accountId: host.id, companyId, to: t.to, kind: "crew_event", subject: mail.subject, result, sentBy: null });
+        if (result.ok) sent += 1;
+      }
+      if (change === "new" && targets.length) {
+        await env.DB.prepare(`UPDATE crew_event_invites SET emailed_at = ? WHERE event_id = ? AND company_id = ?`)
+          .bind(new Date().toISOString(), event.id, companyId).run();
+      }
+    }
+  } catch (err) { console.error("[crew_event] notify failed:", err?.message || err); }
+  return sent;
+}
+
+const niceDayUtc = (k) => new Date(`${k}T12:00:00Z`).toLocaleDateString("en-US",
+  { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
+
+// Everybody whose calendars carry this event: the people at every invited
+// company, and the hosting team. In the background; never holds a reply.
+async function crewEventSync(env, eventId) {
+  try {
+    const ev = await env.DB.prepare(`SELECT account_id FROM crew_events WHERE id = ?`).bind(eventId).first();
+    if (!ev) return;
+    const { results } = await env.DB.prepare(
+      `SELECT DISTINCT m.user_id FROM memberships m LEFT JOIN accounts a ON a.id = m.account_id
+        WHERE (m.account_id = ? AND m.role IN ('admin','pm'))
+           OR EXISTS (SELECT 1 FROM crew_event_invites i WHERE i.event_id = ?
+                       AND ((m.role = 'contractor' AND m.company_id = i.company_id AND m.account_id = ?)
+                         OR (m.role IN ('admin','pm') AND a.company_id = i.company_id)))`)
+      .bind(ev.account_id, eventId, ev.account_id).all();
+    const ids = (results || []).map((r) => r.user_id);
+    try {
+      const { results: g } = await env.DB.prepare(
+        `SELECT user_id FROM gcal_connections WHERE sync_on = 1 AND user_id IN (${ids.map(() => "?").join(",") || "''"})`)
+        .bind(...ids).all();
+      for (const r of g || []) await gcalSync(env, r.user_id);
+    } catch (err) { if (!missingSchema(err)) console.warn("[gcal] event sync:", err?.message || err); }
+    try {
+      if (msConfigured(env)) {
+        const { results: ms } = await env.DB.prepare(
+          `SELECT user_id FROM ms_connections WHERE jobs_on = 1 AND user_id IN (${ids.map(() => "?").join(",") || "''"})`)
+          .bind(...ids).all();
+        await msSyncUsers(env, (ms || []).map((r) => r.user_id));
+      }
+    } catch (err) { if (!missingSchema(err)) console.warn("[ms] event sync:", err?.message || err); }
+  } catch (err) {
+    if (!missingSchema(err)) console.warn("[crew_event] sync:", err?.message || err);
+  }
+}
+const crewEventSoon = (c, eventId) => {
+  const run = crewEventSync(c.env, eventId);
+  try { c.executionCtx.waitUntil(run); } catch { /* no context in tests */ }
+  return run;
+};
+
+// Only companies on this account's roster, and not removed or paused off it.
+async function rosterCompanyIds(env, accountId, ids) {
+  if (!ids.length) return [];
+  const { results } = await env.DB.prepare(
+    `SELECT company_id FROM engagements WHERE account_id = ? AND ${onRosterSql()}
+        AND company_id IN (${ids.map(() => "?").join(",")})`).bind(accountId, ...ids).all();
+  return (results || []).map((r) => r.company_id);
+}
+
+app.get("/api/crew-events", requireRole("admin", "pm"), async (c) => {
+  const { accountId } = c.get("auth");
+  return crewEventGuard(c, async () => {
+    const { results } = await c.env.DB.prepare(
+      `SELECT * FROM crew_events WHERE account_id = ? ORDER BY date DESC, start_time DESC LIMIT 400`).bind(accountId).all();
+    const inv = await crewEventInvites(c.env, (results || []).map((e) => e.id));
+    return c.json({ events: (results || []).map((e) => crewEventToJs(e, inv.get(e.id) || [])) });
+  });
+});
+
+app.post("/api/crew-events", requireRole("admin", "pm"), async (c) => {
+  const { accountId, userId } = c.get("auth");
+  const v = validEvent(await c.req.json().catch(() => ({})));
+  if (!v.ok) return c.json(v, 400);
+  return crewEventGuard(c, async () => {
+    const ok = await rosterCompanyIds(c.env, accountId, v.event.companyIds);
+    if (ok.length !== v.event.companyIds.length) {
+      return c.json({ error: "not_on_roster", companyIds: v.event.companyIds.filter((x) => !ok.includes(x)) }, 400);
+    }
+    const id = uid(), now = new Date().toISOString(), e = v.event;
+    await c.env.DB.prepare(`INSERT INTO crew_events (id, account_id, kind, title, location, date, start_time, end_time,
+      notes, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .bind(id, accountId, e.kind, e.title, e.location, e.date, e.start, e.end, e.notes, userId, now).run();
+    for (const co of e.companyIds) {
+      await c.env.DB.prepare(`INSERT INTO crew_event_invites (event_id, company_id, response, invited_at) VALUES (?, ?, 'pending', ?)`)
+        .bind(id, co, now).run();
+    }
+    const host = await c.env.DB.prepare(`SELECT id, name, subdomain, hostname_status FROM accounts WHERE id = ?`).bind(accountId).first();
+    const row = await c.env.DB.prepare(`SELECT * FROM crew_events WHERE id = ?`).bind(id).first();
+    const emailed = await crewEventNotify(c.env, { event: row, host, companyIds: e.companyIds, change: "new" });
+    await logActivity(c.env, accountId, userId, "crew_event_created",
+      `Invited ${e.companyIds.length} ${e.companyIds.length === 1 ? "company" : "companies"} to ${e.title}`, { eventId: id });
+    crewEventSoon(c, id);
+    const inv = await crewEventInvites(c.env, [id]);
+    return c.json({ event: crewEventToJs(row, inv.get(id) || []), emailed }, 201);
+  });
+});
+
+const crewEventOfAccount = (c, id) => c.env.DB.prepare(`SELECT * FROM crew_events WHERE id = ? AND account_id = ?`)
+  .bind(id, c.get("auth").accountId).first();
+
+// Edit: only what is sent is written, invitees replaced as a set (new ones
+// are asked, removed ones are told it is off for them). Everybody still
+// invited is told it changed when the time, the date or the place moved.
+app.patch("/api/crew-events/:id", requireRole("admin", "pm"), async (c) => {
+  const { accountId, userId } = c.get("auth");
+  return crewEventGuard(c, async () => {
+    const ev = await crewEventOfAccount(c, c.req.param("id"));
+    if (!ev) return c.json({ error: "not_found" }, 404);
+    if (ev.canceled_at) return c.json({ error: "canceled" }, 409);
+    const b = await c.req.json().catch(() => ({}));
+    const inv = (await crewEventInvites(c.env, [ev.id])).get(ev.id) || [];
+    const merged = { kind: ev.kind, title: ev.title, location: ev.location, date: ev.date, start: ev.start_time,
+      end: ev.end_time, notes: ev.notes, companyIds: inv.map((i) => i.company_id) };
+    for (const k of ["kind", "title", "location", "date", "start", "end", "notes", "companyIds"]) if (k in b) merged[k] = b[k];
+    const v = validEvent(merged);
+    if (!v.ok) return c.json(v, 400);
+    const e = v.event;
+    const had = inv.map((i) => i.company_id);
+    const added = e.companyIds.filter((x) => !had.includes(x));
+    const removed = had.filter((x) => !e.companyIds.includes(x));
+    const okAdded = await rosterCompanyIds(c.env, accountId, added);
+    if (okAdded.length !== added.length) return c.json({ error: "not_on_roster", companyIds: added.filter((x) => !okAdded.includes(x)) }, 400);
+    const now = new Date().toISOString();
+    await c.env.DB.prepare(`UPDATE crew_events SET kind = ?, title = ?, location = ?, date = ?, start_time = ?, end_time = ?,
+      notes = ?, updated_at = ? WHERE id = ?`).bind(e.kind, e.title, e.location, e.date, e.start, e.end, e.notes, now, ev.id).run();
+    for (const co of added) {
+      await c.env.DB.prepare(`INSERT OR IGNORE INTO crew_event_invites (event_id, company_id, response, invited_at) VALUES (?, ?, 'pending', ?)`)
+        .bind(ev.id, co, now).run();
+    }
+    for (const co of removed) await c.env.DB.prepare(`DELETE FROM crew_event_invites WHERE event_id = ? AND company_id = ?`).bind(ev.id, co).run();
+    const row = await c.env.DB.prepare(`SELECT * FROM crew_events WHERE id = ?`).bind(ev.id).first();
+    const host = await c.env.DB.prepare(`SELECT id, name, subdomain, hostname_status FROM accounts WHERE id = ?`).bind(accountId).first();
+    const moved = ev.date !== e.date || (ev.start_time || null) !== e.start || (ev.end_time || null) !== e.end
+      || (ev.location || null) !== e.location;
+    if (added.length) await crewEventNotify(c.env, { event: row, host, companyIds: added, change: "new" });
+    if (removed.length) await crewEventNotify(c.env, { event: row, host, companyIds: removed, change: "uninvited" });
+    // Told it moved only if they have not already said no to it.
+    const kept = e.companyIds.filter((x) => had.includes(x)
+      && inv.find((i) => i.company_id === x)?.response !== "declined");
+    if (moved && kept.length) await crewEventNotify(c.env, { event: row, host, companyIds: kept, change: "changed" });
+    await logActivity(c.env, accountId, userId, "crew_event_updated", `Changed ${e.title}`, { eventId: ev.id });
+    crewEventSoon(c, ev.id);
+    // A removed company's people are no longer reached by the event's own
+    // invite list, so their calendars are kept in step here.
+    for (const co of removed) {
+      const people = await crewEventPeople(c.env, accountId, co);
+      for (const p of people) { try { await gcalSync(c.env, p.id); } catch { /* best effort */ } }
+      try { await msSyncUsers(c.env, people.map((p) => p.id)); } catch { /* best effort */ }
+    }
+    const inv2 = await crewEventInvites(c.env, [ev.id]);
+    return c.json({ event: crewEventToJs(row, inv2.get(ev.id) || []) });
+  });
+});
+
+app.post("/api/crew-events/:id/cancel", requireRole("admin", "pm"), async (c) => {
+  const { accountId, userId } = c.get("auth");
+  return crewEventGuard(c, async () => {
+    const ev = await crewEventOfAccount(c, c.req.param("id"));
+    if (!ev) return c.json({ error: "not_found" }, 404);
+    const r = await c.env.DB.prepare(`UPDATE crew_events SET canceled_at = ?, canceled_by = ? WHERE id = ? AND canceled_at IS NULL`)
+      .bind(new Date().toISOString(), userId, ev.id).run();
+    const row = await c.env.DB.prepare(`SELECT * FROM crew_events WHERE id = ?`).bind(ev.id).first();
+    const inv = (await crewEventInvites(c.env, [ev.id])).get(ev.id) || [];
+    if (r.meta?.changes) {
+      const host = await c.env.DB.prepare(`SELECT id, name, subdomain, hostname_status FROM accounts WHERE id = ?`).bind(accountId).first();
+      await crewEventNotify(c.env, { event: row, host,
+        companyIds: inv.filter((i) => i.response !== "declined").map((i) => i.company_id), change: "canceled" });
+      await logActivity(c.env, accountId, userId, "crew_event_canceled", `Canceled ${ev.title}`, { eventId: ev.id });
+      crewEventSoon(c, ev.id);
+    }
+    return c.json({ event: crewEventToJs(row, inv) });
+  });
+});
+
+// The invited side. A contractor seat sees what the account it is on invited
+// its company to; somebody on a company's own account sees every invitation
+// to that company, from every account, and answers it from home.
+function crewEventInvitee(c) {
+  const { role, companyId, accountId } = c.get("auth");
+  if (role === "contractor" && companyId) return { company: companyId, hostOnly: accountId };
+  return null;
+}
+async function crewEventInviteeOwn(c) {
+  const { role, accountId } = c.get("auth");
+  if (!["admin", "pm"].includes(role)) return null;
+  const a = await c.env.DB.prepare(`SELECT company_id FROM accounts WHERE id = ?`).bind(accountId).first();
+  return a?.company_id ? { company: a.company_id, hostOnly: null } : null;
+}
+
+app.get("/api/my-events", async (c) => {
+  return crewEventGuard(c, async () => {
+    const who = crewEventInvitee(c) || await crewEventInviteeOwn(c);
+    if (!who) return c.json({ events: [] });
+    const { results } = await c.env.DB.prepare(
+      `SELECT e.*, a.name AS host, i.response, i.responded_at FROM crew_events e
+         JOIN accounts a ON a.id = e.account_id
+         JOIN crew_event_invites i ON i.event_id = e.id AND i.company_id = ?
+        WHERE e.date >= ? ${who.hostOnly ? "AND e.account_id = ?" : ""}
+        ORDER BY e.date, e.start_time LIMIT 200`)
+      .bind(...[who.company, addDaysKey(dayKeyUtc(), -60), ...(who.hostOnly ? [who.hostOnly] : [])]).all();
+    return c.json({ events: (results || []).map((e) => ({ ...crewEventToJs(e), host: e.host,
+      response: e.response, respondedAt: e.responded_at || null, companyId: who.company })) });
+  });
+});
+
+app.post("/api/my-events/:id/respond", async (c) => {
+  const b = await c.req.json().catch(() => ({}));
+  const response = String(b.response || "");
+  if (!EVENT_RESPONSES.includes(response) || response === "pending") return c.json({ error: "bad_response" }, 400);
+  return crewEventGuard(c, async () => {
+    const who = crewEventInvitee(c) || await crewEventInviteeOwn(c);
+    if (!who) return c.json({ error: "not_found" }, 404);
+    const ev = await c.env.DB.prepare(
+      `SELECT e.* FROM crew_events e JOIN crew_event_invites i ON i.event_id = e.id AND i.company_id = ?
+        WHERE e.id = ? ${who.hostOnly ? "AND e.account_id = ?" : ""}`)
+      .bind(...[who.company, c.req.param("id"), ...(who.hostOnly ? [who.hostOnly] : [])]).first();
+    if (!ev) return c.json({ error: "not_found" }, 404);
+    if (ev.canceled_at) return c.json({ error: "canceled" }, 409);
+    await c.env.DB.prepare(`UPDATE crew_event_invites SET response = ?, responded_at = ?, responded_by = ?
+      WHERE event_id = ? AND company_id = ?`).bind(response, new Date().toISOString(), c.get("auth").userId, ev.id, who.company).run();
+    const co = await c.env.DB.prepare(`SELECT company FROM companies WHERE id = ?`).bind(who.company).first();
+    await logActivity(c.env, ev.account_id, c.get("auth").userId, "crew_event_answered",
+      `${co?.company || "A company"} ${response === "going" ? "is going to" : "can't make"} ${ev.title}`, { eventId: ev.id });
+    crewEventSoon(c, ev.id);
+    return c.json({ ok: true, response });
+  });
+});
 
 app.get("/api/google-calendar", async (c) => {
   const { userId } = c.get("auth");
