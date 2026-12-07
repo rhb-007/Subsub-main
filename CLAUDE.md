@@ -18535,6 +18535,34 @@ refactor.
   out of the frame fails the no-work-today check once the fixture's HQ is in
   Everett, away from the Tacoma market.
 
+- **A SEQUENCE CAN BE BUILT BY DRAG AND DROP: TOUCH POINTS ON THE LEFT, A
+  CHAIN OF STEPS JOINED BY WAITS ON THE RIGHT.** Asked for as *"an alternate
+  UI for sequences to do drag and drop ... manage each step and connect touch
+  points / outreach channels"*. CRM -> Setup -> Sequences now opens a sequence
+  on **Builder**, with **List** (the old form) one tap away. The choice is
+  remembered on this device (`ss_seq_view`).
+  - **The palette is Email, Text and Letter**, each saying what it does (sent
+    automatically, or a follow-up to text or mail). One is dragged onto the
+    chain where a green drop line shows, or tapped to go at the end. A channel
+    with no templates is grayed, and so is the palette once six steps are on.
+  - **Each card** shows its channel, its day, a template picker for that
+    channel only, a grip to drag it, up and down arrows, and remove.
+  - **Between cards is the wait, not the day** (`seqFromGaps`): *Wait 3 days*
+    with − and +. Every wait after the first is at least a day, so the days
+    saved stay strictly increasing however the cards are moved, which
+    `validSequence` requires. A moved card keeps its own wait, and removing a
+    step keeps every later step on its day. Past day 90 it says so and the
+    server still refuses it.
+  - **Dragging is pointer events, not HTML5 drag and drop**, so a finger on an
+    iPad works the same as a mouse. `touch-action:none` is on the grips and the
+    palette, and the page scrolls near the top or bottom of the screen during a
+    drag. On a phone the palette is one row over the chain.
+  - **What is saved is unchanged**: the same `{day, templateId}` steps through
+    the same routes, so nothing on the server moved.
+  `test:seqbuilder` (22) drags with a mouse and with touch pointer events,
+  then saves. Four mutations fire: a drag that does not move the card (2), no
+  one-day minimum (1), tap to add removed (3), and `touch-action` removed (1).
+
 ## Working here
 
 - The app is `app/` (Vite + React, one large `App.tsx`), the API is

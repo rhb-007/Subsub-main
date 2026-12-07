@@ -43,7 +43,7 @@ import {
   PhoneIncoming,
   PhoneOutgoing, Mic, CalendarClock, Briefcase, Tag, FileSignature, GitMerge, Bookmark,
   Shuffle, Percent, SlidersHorizontal, Image as ImageIcon, Server,
-  CalendarPlus, CalendarDays,
+  CalendarPlus, CalendarDays, GripVertical, Workflow, Hourglass, Flag, ChevronUp,
 } from "lucide-react";
 import { api, getAuth, setAuth, clearAuth, clearStoredAuth, hasStoredAuth, logoUrl, API_BASE, IMPERSONATION_LAPSED } from "./lib/api";
 import { EVENT_KINDS, eventKindLabel, validEvent, eventErrText, eventWhenText, EVENT_RESPONSE_WORDS } from "../shared/crewevents.js";
@@ -33758,12 +33758,175 @@ function CrmTemplates({ lib, onReload, accountName }) {
 // What each step of a sequence does, by its template's channel: an email is
 // sent, a text or a letter becomes a follow-up for a person to do that day.
 const STEP_DOES = { email: "Email sent", text: "Text to send", mail: "Letter to mail" };
+
+// The drag-and-drop view of the same sequence. A sequence is stored as days
+// after the lead is put on it; the builder edits the WAIT between touch
+// points instead, which is how people think about it and what keeps every
+// step after the one before it however the cards are moved. Dragging is done
+// with pointer events rather than HTML5 drag and drop, so it works the same
+// with a finger on an iPad as with a mouse; every drag has a tap or button
+// equivalent (tap a channel to add it at the end, arrows to move a card).
+const SEQ_CHANNELS = [
+  { id: "email", label: "Email", does: "Sent automatically", Icon: Mail },
+  { id: "text", label: "Text", does: "A follow-up to text them", Icon: MessageSquareText },
+  { id: "mail", label: "Letter", does: "A follow-up to mail one", Icon: Printer },
+];
+const seqGaps = (steps) => steps.map((s, i) => ({ templateId: s.templateId, gap: Math.max(0, Number(s.day) - (i ? Number(steps[i - 1].day) : 0)) }));
+// Back to days, with every step after the first at least a day after the one
+// before it (the server refuses two on one day).
+function seqFromGaps(items) {
+  let day = 0;
+  return items.map((it, i) => {
+    const g = Math.max(i ? 1 : 0, Math.round(Number(it.gap) || 0));
+    day = i ? day + g : g;
+    return { day, templateId: it.templateId };
+  });
+}
+function SequenceBuilder({ steps, templates, onChange, maxSteps = 6, maxDay = 90 }) {
+  const items = seqGaps(steps);
+  const chOf = (id) => templates.find((t) => t.id === id)?.channel || "email";
+  const firstOf = (ch) => templates.find((t) => (t.channel || "email") === ch)?.id;
+  const set = (next) => onChange(seqFromGaps(next));
+  const canvas = useRef(null);
+  const [drag, setDrag] = useState(null); // {kind:"add"|"move", channel|from, x, y, over, at, live}
+  const full = items.length >= maxSteps;
+  const insert = (ch, at) => {
+    const id = firstOf(ch); if (!id || full) return;
+    const next = [...items]; next.splice(at, 0, { templateId: id, gap: at === 0 ? 0 : 3 });
+    if (at === 0 && next[1]) next[1] = { ...next[1], gap: Math.max(1, next[1].gap) };
+    set(next);
+  };
+  const move = (from, to) => {
+    if (to === from || to === from + 1) return;
+    const next = [...items]; const [it] = next.splice(from, 1);
+    next.splice(to > from ? to - 1 : to, 0, it);
+    set(next);
+  };
+  const remove = (i) => {
+    if (items.length <= 1) return;
+    const next = items.filter((_, j) => j !== i);
+    if (next[i] && i < items.length - 1) next[i] = { ...next[i], gap: next[i].gap + items[i].gap };
+    set(next);
+  };
+  const setGap = (i, v) => set(items.map((it, j) => (j === i ? { ...it, gap: v } : it)));
+  // Where a drop at this point would land: the number of cards above it.
+  const dropAt = (x, y) => {
+    const box = canvas.current?.getBoundingClientRect();
+    if (!box || x < box.left - 40 || x > box.right + 40 || y < box.top - 60 || y > box.bottom + 60) return null;
+    const cards = [...canvas.current.querySelectorAll("[data-bld-card]")];
+    let at = 0;
+    for (const c of cards) { const r = c.getBoundingClientRect(); if (y > r.top + r.height / 2) at += 1; }
+    return at;
+  };
+  const markY = (at) => {
+    const box = canvas.current?.getBoundingClientRect();
+    const cards = [...(canvas.current?.querySelectorAll("[data-bld-card]") || [])].map((c) => c.getBoundingClientRect());
+    if (!box || !cards.length) return null;
+    const top = at === 0 ? cards[0].top - 14 : at >= cards.length ? cards[cards.length - 1].bottom + 14 : (cards[at - 1].bottom + cards[at].top) / 2;
+    return top - box.top;
+  };
+  const start = (e, d) => {
+    if (e.button && e.button !== 0) return;
+    const sx = e.clientX, sy = e.clientY;
+    let cur = { ...d, x: sx, y: sy, at: null, live: false };
+    const onMove = (ev) => {
+      if (!cur.live && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 5) return;
+      ev.preventDefault();
+      // Near the top or bottom of the screen the page scrolls, so a long
+      // sequence can be reordered end to end.
+      if (ev.clientY < 60) window.scrollBy(0, -14); else if (ev.clientY > window.innerHeight - 60) window.scrollBy(0, 14);
+      cur = { ...cur, x: ev.clientX, y: ev.clientY, live: true, at: dropAt(ev.clientX, ev.clientY) };
+      setDrag(cur);
+    };
+    const end = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", cancel);
+      setDrag(null);
+      if (!cur.live) { if (cur.kind === "add") insert(cur.channel, items.length); return; }
+      if (cur.at == null) return;
+      if (cur.kind === "add") insert(cur.channel, cur.at); else move(cur.from, cur.at);
+    };
+    const cancel = () => { cur = { ...cur, live: true, at: null }; end(); };
+    window.addEventListener("pointermove", onMove, { passive: false });
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", cancel);
+  };
+  const days = seqFromGaps(items);
+  const lastDay = days[days.length - 1]?.day || 0;
+  const live = drag?.live;
+  const mark = live && drag.at != null && !(drag.kind === "add" && full) ? markY(drag.at) : null;
+  const ghost = live ? (drag.kind === "add" ? SEQ_CHANNELS.find((c) => c.id === drag.channel) : SEQ_CHANNELS.find((c) => c.id === chOf(items[drag.from]?.templateId))) : null;
+  return (
+    <div className={`seq-bld${live ? " dragging" : ""}`} data-seq-builder>
+      <div className="seq-bld-pal" data-bld-palette>
+        <span className="lead-label">Touch points</span>
+        {SEQ_CHANNELS.map((c) => {
+          const has = !!firstOf(c.id);
+          return (
+            <button key={c.id} type="button" className={`seq-bld-chan ch-${c.id}`} data-bld-chan={c.id} disabled={!has || full}
+              onPointerDown={(e) => has && !full && start(e, { kind: "add", channel: c.id })}
+              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); insert(c.id, items.length); } }}
+              title={has ? `Drag onto the sequence, or tap to add at the end` : `No ${c.label.toLowerCase()} templates yet`}>
+              <c.Icon size={16} /><span><b>{c.label}</b><small>{c.does}</small></span><GripVertical size={14} className="seq-bld-grip-i" />
+            </button>
+          );
+        })}
+        <p className="note">{full ? `A sequence holds ${maxSteps} steps. Remove one to add another.` : "Drag one onto the sequence, or tap to add it at the end."}</p>
+      </div>
+      <div className="seq-bld-canvas" ref={canvas} data-bld-canvas>
+        <div className="seq-bld-node start"><PlayCircle size={16} /> They're put on this sequence</div>
+        {items.map((it, i) => {
+          const ch = SEQ_CHANNELS.find((c) => c.id === chOf(it.templateId)) || SEQ_CHANNELS[0];
+          const g = days[i].day - (i ? days[i - 1].day : 0);
+          return (
+            <React.Fragment key={i}>
+              <div className="seq-bld-link" data-bld-gap={i}>
+                <Hourglass size={13} />
+                {i === 0 && g === 0 ? <span>Right away</span> : <span>Wait</span>}
+                <button type="button" className="seq-bld-step" aria-label="One day less" data-bld-gap-less disabled={g <= (i ? 1 : 0)} onClick={() => setGap(i, g - 1)}><Minus size={13} /></button>
+                <input type="number" min={i ? 1 : 0} max={maxDay} value={g} aria-label="Days to wait" data-bld-gap-in onChange={(e) => setGap(i, e.target.value)} />
+                <button type="button" className="seq-bld-step" aria-label="One day more" data-bld-gap-more disabled={lastDay >= maxDay} onClick={() => setGap(i, g + 1)}><Plus size={13} /></button>
+                <span>{g === 1 ? "day" : "days"}</span>
+              </div>
+              <div className={`seq-bld-card ch-${ch.id}${live && drag.kind === "move" && drag.from === i ? " lifted" : ""}`} data-bld-card={i} data-bld-ch={ch.id}>
+                <span className="seq-bld-grip" data-bld-grip={i} aria-label="Drag to move" onPointerDown={(e) => start(e, { kind: "move", from: i })}><GripVertical size={18} /></span>
+                <span className="seq-bld-ic"><ch.Icon size={17} /></span>
+                <div className="seq-bld-body">
+                  <span className="seq-bld-top"><b>{ch.label}</b><span className="seq-bld-day" data-bld-day>Day {days[i].day}</span></span>
+                  <select value={it.templateId} aria-label={`${ch.label} template`} data-bld-tpl
+                    onChange={(e) => set(items.map((x, j) => (j === i ? { ...x, templateId: e.target.value } : x)))}>
+                    {templates.filter((t) => (t.channel || "email") === ch.id).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                  </select>
+                  <small>{ch.does}</small>
+                </div>
+                <span className="seq-bld-acts">
+                  <button type="button" aria-label="Move up" data-bld-up disabled={i === 0} onClick={() => move(i, i - 1)}><ChevronUp size={15} /></button>
+                  <button type="button" aria-label="Move down" data-bld-down disabled={i === items.length - 1} onClick={() => move(i, i + 2)}><ChevronDown size={15} /></button>
+                  <button type="button" aria-label="Remove step" data-bld-remove disabled={items.length <= 1} onClick={() => remove(i)}><X size={15} /></button>
+                </span>
+              </div>
+            </React.Fragment>
+          );
+        })}
+        <div className="seq-bld-link end" />
+        <div className="seq-bld-node end"><Flag size={15} /> Ends after the last step, or sooner when they reply, buy, unsubscribe or are marked Do not contact</div>
+        {mark != null && <div className="seq-bld-mark" style={{ top: mark }} data-bld-mark />}
+      </div>
+      {lastDay > maxDay && <p className="form-err" role="alert" data-bld-over>The last step lands on day {lastDay}. A sequence can run {maxDay} days at most.</p>}
+      {ghost && <div className={`seq-bld-ghost ch-${ghost.id}`} style={{ left: drag.x, top: drag.y }}><ghost.Icon size={15} /> {ghost.label}</div>}
+    </div>
+  );
+}
 function CrmSequences({ lib, onReload }) {
   const templates = lib?.templates || [];
   const chOf = (id) => templates.find((t) => t.id === id)?.channel || "email";
   const [edit, setEdit] = useState(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
+  // Which way the steps are edited, remembered on this device.
+  const [view, setView] = useState(() => { try { return localStorage.getItem("ss_seq_view") === "list" ? "list" : "builder"; } catch { return "builder"; } });
+  const pickView = (v) => { setView(v); try { localStorage.setItem("ss_seq_view", v); } catch { /* private mode */ } };
   const blank = () => ({ name: "", stopOnBooking: true, steps: [{ day: 0, templateId: "std:thanks" }, { day: 3, templateId: "std:checkin" }] });
   const save = async () => {
     setBusy(true); setErr(null);
@@ -33817,6 +33980,16 @@ function CrmSequences({ lib, onReload }) {
       {edit && (
         <div className="lc-form" data-seq-form>
           <label className="fld">Name<input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} data-seq-name placeholder="After the estimate" /></label>
+          <div className="seg-tabs seq-view" role="tablist" data-seq-view>
+            {[["builder", "Builder", Workflow], ["list", "List", ListChecks]].map(([id, label, Icon]) => (
+              <button key={id} type="button" role="tab" aria-selected={view === id} className={view === id ? "on" : ""} data-seq-view-btn={id} onClick={() => pickView(id)}>
+                <Icon size={14} /> {label}
+              </button>
+            ))}
+          </div>
+          {view === "builder" ? (
+            <SequenceBuilder steps={edit.steps} templates={templates} onChange={(steps) => setEdit({ ...edit, steps })} />
+          ) : (<>
           <ol className="crm-seq-steps">
             {edit.steps.map((s, i) => (
               <li key={i} data-seq-step={i}>
@@ -33834,6 +34007,7 @@ function CrmSequences({ lib, onReload }) {
           </ol>
           {edit.steps.length < 6 && <button type="button" className="btn-ghost sm" data-seq-add
             onClick={() => setEdit({ ...edit, steps: [...edit.steps, { day: Number(edit.steps[edit.steps.length - 1]?.day || 0) + 4, templateId: "std:checkin" }] })}>Add a step</button>}
+          </>)}
           <label className="fld-check"><input type="checkbox" checked={edit.stopOnBooking} onChange={(e) => setEdit({ ...edit, stopOnBooking: e.target.checked })} />
             Stop when an estimate is booked</label>
           <p className="note">Day 0 goes out within ten minutes of putting somebody on it.</p>
@@ -60931,6 +61105,54 @@ button.job-insp:hover{border-color:#2f5577}
 .crm-seq-steps{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:8px}
 .crm-seq-steps li{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}
 .crm-seq-steps .fld{margin:0}
+.seq-view{width:fit-content}
+.seq-view button{display:inline-flex;align-items:center;gap:6px}
+.seq-bld{display:grid;grid-template-columns:220px minmax(0,1fr);gap:18px;align-items:start}
+.seq-bld.dragging{user-select:none;-webkit-user-select:none}
+.seq-bld-pal{display:flex;flex-direction:column;gap:8px;position:sticky;top:12px}
+.seq-bld-pal .note{margin:2px 0 0;font-size:12.5px}
+.seq-bld-chan{display:flex;align-items:center;gap:10px;text-align:left;padding:10px 12px;min-height:52px;border:1px solid var(--line);border-left:4px solid var(--ch,var(--brand));background:var(--card);border-radius:8px;cursor:grab;touch-action:none;color:var(--ink);font:inherit}
+.seq-bld-chan:disabled{opacity:.5;cursor:not-allowed}
+.seq-bld-chan svg:first-child{color:var(--ch,var(--brand));flex:none}
+.seq-bld-chan span{display:flex;flex-direction:column;flex:1;min-width:0}
+.seq-bld-chan small{color:var(--ink-soft);font-size:12px}
+.seq-bld-grip-i{color:var(--ink-soft);flex:none}
+.ch-email{--ch:#1f7a4f;--ch-bg:#e8f3ed}
+.ch-text{--ch:#2f6fa8;--ch-bg:#e8f0f8}
+.ch-mail{--ch:#a8691f;--ch-bg:#f8efe3}
+.seq-bld-canvas{position:relative;display:flex;flex-direction:column;align-items:stretch;padding:14px;border:1px dashed var(--line);border-radius:10px;background:var(--paper);min-height:220px}
+.seq-bld-node{display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:8px;background:var(--card);border:1px solid var(--line);font-size:13.5px;color:var(--ink-soft);width:fit-content;max-width:100%}
+.seq-bld-node.start{color:var(--ink);font-weight:600}
+.seq-bld-node svg{flex:none;color:var(--brand)}
+.seq-bld-link{display:flex;align-items:center;gap:6px;margin-left:22px;padding:8px 0 8px 18px;border-left:2px solid var(--line);font-size:13px;color:var(--ink-soft);min-height:24px}
+.seq-bld-link.end{padding:6px 0 6px 18px}
+.seq-bld-link input{width:54px;min-height:34px;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);font:inherit;font-size:16px;text-align:center}
+.seq-bld-step{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);padding:0;cursor:pointer}
+.seq-bld-step:disabled{opacity:.4;cursor:not-allowed}
+.seq-bld-card{display:flex;align-items:center;gap:10px;padding:10px 10px 10px 6px;border:1px solid var(--line);border-left:4px solid var(--ch);background:var(--card);border-radius:8px;transition:opacity .15s}
+.seq-bld-card.lifted{opacity:.35}
+.seq-bld-grip{display:flex;align-items:center;justify-content:center;width:30px;height:44px;flex:none;color:var(--ink-soft);cursor:grab;touch-action:none}
+.seq-bld-ic{display:flex;align-items:center;justify-content:center;width:34px;height:34px;flex:none;border-radius:50%;background:var(--ch-bg);color:var(--ch)}
+.seq-bld-body{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0}
+.seq-bld-top{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.seq-bld-day{font-size:12px;color:var(--ink-soft)}
+.seq-bld-body select{width:100%;min-height:40px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);font:inherit;font-size:15px}
+.seq-bld-body small{color:var(--ink-soft);font-size:12px}
+.seq-bld-acts{display:flex;flex-direction:column;gap:2px;flex:none}
+.seq-bld-acts button{display:flex;align-items:center;justify-content:center;width:32px;height:28px;border:0;background:none;color:var(--ink-soft);cursor:pointer;border-radius:4px;padding:0}
+.seq-bld-acts button:hover:not(:disabled){background:var(--paper);color:var(--ink)}
+.seq-bld-acts button:disabled{opacity:.3;cursor:not-allowed}
+.seq-bld-mark{position:absolute;left:10px;right:10px;height:4px;margin-top:-2px;border-radius:2px;background:var(--brand);box-shadow:0 0 0 3px rgba(31,122,79,.18);pointer-events:none}
+.seq-bld-ghost{position:fixed;z-index:9999;transform:translate(-50%,-120%);display:flex;align-items:center;gap:6px;padding:7px 12px;border-radius:8px;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--ch);box-shadow:0 6px 18px rgba(0,0,0,.18);font-size:14px;font-weight:600;color:var(--ink);pointer-events:none}
+@media (max-width:720px){
+  .seq-bld{grid-template-columns:minmax(0,1fr)}
+  .seq-bld-pal{position:static;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+  .seq-bld-pal .lead-label,.seq-bld-pal .note{grid-column:1/-1}
+  .seq-bld-chan{flex-direction:column;align-items:flex-start;gap:4px}
+  .seq-bld-chan small,.seq-bld-grip-i{display:none}
+  .seq-bld-canvas{padding:10px}
+  .seq-bld-link{margin-left:14px}
+}
 .crm-seq-steps .fld:first-child{flex:0 0 96px}
 .crm-seq-steps .fld:nth-child(2){flex:1 1 220px}
 .fld-check{display:flex;gap:8px;align-items:center;font-size:14px;min-height:44px}

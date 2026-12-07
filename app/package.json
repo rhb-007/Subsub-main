@@ -381,7 +381,8 @@
     "test:siteskin": "node --no-warnings scripts/site-skin-test.mjs",
     "test:reviews": "node --no-warnings scripts/reviews-test.mjs",
     "test:reviewsui": "node --no-warnings scripts/reviews-ui-test.mjs",
-    "test:viewascompany": "node --no-warnings scripts/viewas-company-test.mjs"
+    "test:viewascompany": "node --no-warnings scripts/viewas-company-test.mjs",
+    "test:seqbuilder": "node --no-warnings scripts/seq-builder-ui-test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.116.0",
