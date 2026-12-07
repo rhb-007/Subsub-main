@@ -18487,6 +18487,31 @@ refactor.
   moved to the new rule. **Paste 119** before events can be made.
   **Not verified here:** a live Google or Outlook write.
 
+- **THE JOBS MAP IS ONE MAP PER MARKET.** Reported with Jobs -> Map on a
+  phone: *"show a map of jobs by market instead of just one large map"*. A row
+  of market tabs sits over the map (`.map-markets`, scrolling sideways on a
+  phone, never wrapping). The tabs are the account's work areas (Where you
+  work), then its active sell markets, one tab per name (`mapMarkets` in
+  `shared/markets.js`), because a mirrored sell market carries its area's
+  name. Then come *Not in a market* (only when a job is in none) and *All
+  markets*. Each tab counts its current jobs. **It opens on the market with
+  the most current work**, or on All when there is none.
+  - **A job's market is the lead rule** (ZIP, then town and state), with the
+    job's own ZIP and town, else its building's. A job typed with a town and no
+    state matches on the town only when exactly one market lists it
+    (`jobMarketOf`), because two Springfields is a guess.
+  - **A market's map frames that market's jobs, not the HQ** (`fitHq` on
+    `PinMap`), since the office may be two markets away. All, and a market with
+    nothing pinned, still frame the HQ. The map's name reads *Capitol Hill Job
+    Map*.
+  - **Sell markets are Scale**, so a Basic account's tabs are its work areas
+    only. With no markets at all there are no tabs, and a line offers *Open My
+    markets*.
+
+  `test:mapui` (63) and `test:markets` (55). Three mutations fire: opening on
+  All (four assertions), not filtering (three), and always fitting the HQ
+  (one, once the fixture's HQ is thirty miles off).
+
 ## Working here
 
 - The app is `app/` (Vite + React, one large `App.tsx`), the API is

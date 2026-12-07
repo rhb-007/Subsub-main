@@ -81,6 +81,12 @@ const GC_JOBS = [
 ];
 let gcAsks = 0;
 let gcEmpty = false;
+// Markets: a sell market and a work area, so the map is split by both.
+let gcMarkets = false;
+const SELL = [{ id: "mkt_cap", name: "Capitol Hill", zips: ["98122", "98101"], cities: [], services: ["roof"], active: true },
+  { id: "mkt_off", name: "Old market", zips: ["98105"], cities: [], services: ["roof"], active: false }];
+const MYCO = { id: "cmp_own_acc_gc", company: "Outerhome Builders", city: "Seattle", state: "WA", zip: "98122",
+  coverage: { mode: "areas", areas: [{ id: "areanorth1", name: "North Seattle", zips: ["98109", "98103"], cities: [] }] } };
 const gcPoints = () => {
   gcAsks += 1;
   const pts = {
@@ -93,7 +99,9 @@ const gcPoints = () => {
   // j_f arrives on the second ask: the map keeps asking while some are pending.
   if (gcAsks >= 2) pts.j_f = { lat: 47.66, lng: -122.35, precision: "address" };
   return { of: "jobs", points: pts, pending: gcAsks >= 2 ? [] : ["j_f"], noAddress: ["j_e"],
-    hq: { lat: 47.59, lng: -122.30, precision: "address" }, hqState: "set" };
+    // With markets on, the office is in Tacoma: a market's map must frame that
+    // market, not stretch to an HQ thirty miles off.
+    hq: gcMarkets ? { lat: 47.2529, lng: -122.4443, precision: "address" } : { lat: 47.59, lng: -122.30, precision: "address" }, hqState: "set" };
 };
 
 const PROPS = [
@@ -142,6 +150,9 @@ const api = serveApi({ port: API, routes: (path, method, body, headers) => {
   if (path === "/api/map/points") return [200, isGc ? (gcEmpty ? { of: "jobs", points: {}, pending: [], noAddress: [],
     hq: { lat: 47.59, lng: -122.30, precision: "address" }, hqState: "set" } : gcPoints()) : pmPoints()];
   if (path === "/api/my-work") return [200, { work: [] }];
+  if (path === "/api/markets") return gcMarkets && isGc ? [200, { markets: SELL, mirror: { on: false }, prefs: { noOverlap: true } }]
+    : [403, { error: "scale_required" }];
+  if (path === "/api/my-company") return [200, gcMarkets && isGc ? MYCO : { ...MYCO, coverage: {} }];
   if (/^\/api\/jobs\/[^/]+\/trade-scope$/.test(path)) return [200, { scopes: {} }];
   return undefined;
 } });
@@ -387,6 +398,74 @@ try {
     t.ck("nothing crashed", crashes.length === 0, crashes.join(" | "));
     await ctx.close();
     gcEmpty = false;
+  }
+
+
+  console.log("\n-- a general contractor with markets: one map per market --");
+  {
+    gcMarkets = true;
+    const { ctx, page, crashes } = await visitApp(browser, { host: "outerhome", webPort: WEB,
+      seat: { userId: "u_gc", accountId: "acc_gc" }, viewport: { width: 1280, height: 1000 } });
+    await fakeTiles(page);
+    await wait(2600);
+    await nav(page, "^Jobs");
+    await wait(1000);
+    await pressView(page, ".jv-seg", "Map");
+    await wait(5500);
+    const mk = () => page.evaluate(() => ({
+      tabs: [...document.querySelectorAll("[data-map-markets] button")].map((b) => ({ name: b.dataset.mapMarket,
+        text: b.innerText.replace(/\s+/g, " ").trim(), on: b.getAttribute("aria-selected") === "true" })),
+      mark: document.querySelector(".map-mark")?.innerText.replace(/\s+/g, " ").trim() || "",
+      empty: document.querySelector(".map-empty-card")?.innerText || "",
+      view: (document.querySelector(".map-box")?.dataset.view || "").split(",").map(Number),
+    }));
+    let s1 = await mk();
+    t.ck("the map is split into market tabs: work area, sell market, not in a market, all",
+      JSON.stringify(s1.tabs.map((x) => x.name)) === JSON.stringify(["North Seattle", "Capitol Hill", "none", "all"]), JSON.stringify(s1.tabs));
+    t.ck("an inactive sell market is not a tab", !s1.tabs.some((x) => x.name === "Old market"));
+    t.ck("each tab counts its current jobs", /North Seattle 2/.test(s1.tabs[0]?.text) && /Capitol Hill 3/.test(s1.tabs[1]?.text)
+      && / 1$/.test(s1.tabs[2]?.text) && / 6$/.test(s1.tabs[3]?.text), JSON.stringify(s1.tabs));
+    t.ck("it opens on the market with the most work, not on one big map", s1.tabs.find((x) => x.on)?.name === "Capitol Hill",
+      JSON.stringify(s1.tabs));
+    const p1 = await pins(page);
+    t.ck("only that market's jobs are pinned", p1.length === 2 && p1.some((p) => p.count === "2"), JSON.stringify(p1.map((p) => p.label)));
+    t.ck("the map says which market it is", /Capitol Hill Job Map/.test(s1.mark), s1.mark);
+    const capZoom = s1.view[2];
+    await page.evaluate(() => document.querySelector('[data-map-market="North Seattle"]')?.click());
+    await wait(1500);
+    const p2 = await pins(page);
+    t.ck("pressing a work area's tab pins its jobs, matched by ZIP", p2.length === 2 && !p2.some((p) => p.count === "2"),
+      JSON.stringify(p2.map((p) => p.label)));
+    await page.evaluate(() => document.querySelector('[data-map-market="none"]')?.click());
+    await wait(1200);
+    const s3 = await mk();
+    t.ck("a job in no market has its own tab", (await pins(page)).length === 0 && /could be placed/.test(s3.empty), s3.empty);
+    await page.evaluate(() => document.querySelector('[data-map-market="all"]')?.click());
+    await wait(1500);
+    const s4 = await mk();
+    t.ck("All markets is still one press away", (await pins(page)).length === 4, String((await pins(page)).length));
+    t.ck("a market's map frames its own work, not the office thirty miles away", capZoom >= 12 && capZoom > s4.view[2] + 1,
+      JSON.stringify({ capZoom, all: s4.view[2] }));
+    t.ck("nothing crashed", crashes.length === 0, crashes.join(" | "));
+    await ctx.close();
+    gcMarkets = false;
+  }
+
+  console.log("\n-- no markets yet: says how to get one map each --");
+  {
+    const { ctx, page } = await visitApp(browser, { host: "outerhome", webPort: WEB,
+      seat: { userId: "u_gc", accountId: "acc_gc" }, viewport: { width: 1280, height: 1000 } });
+    await fakeTiles(page);
+    await wait(2600);
+    await nav(page, "^Jobs");
+    await wait(1000);
+    await pressView(page, ".jv-seg", "Map");
+    await wait(2500);
+    const none = await page.evaluate(() => ({ note: document.querySelector("[data-map-markets-none]")?.innerText || "",
+      tabs: document.querySelectorAll("[data-map-markets]").length }));
+    t.ck("with no markets there are no tabs, and a way to add them", none.tabs === 0 && /Add your markets/.test(none.note)
+      && /Open My markets/.test(none.note), JSON.stringify(none));
+    await ctx.close();
   }
 
   console.log("\n-- a device that cannot draw a map --");

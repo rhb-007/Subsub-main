@@ -69,7 +69,7 @@ import { LEAD_CHANNELS, BLOCK_TEXT, smsHref as leadSmsHref, telHref as leadTelHr
 import { LEAD_STAGES, LEAD_SOURCES, CALLCENTER_STAGES, stageTerm, stageCounts, sourceLabel, crmDashboard, callerDashboard, RANK_WINDOWS, rankWindow, bookingLeaderboard } from "../shared/leads.js";
 import { CONSENT_CHANNELS, RECORD_ASK, validConsent, CALL_OUTCOMES, FOLLOW_CHANNELS, mayUse, followUpState,
   AUDIO_TYPES, MAX_RECORDING_BYTES } from "../shared/salescrm.js";
-import { validMarket, marketFor, servicesNotOffered, weatherTalk, marketErrText, MAX_MARKET_ZIPS, validWorkAreas, newAreaId, workAreaFor, MAX_WORK_AREAS } from "../shared/markets.js";
+import { validMarket, marketFor, servicesNotOffered, weatherTalk, marketErrText, MAX_MARKET_ZIPS, validWorkAreas, newAreaId, workAreaFor, MAX_WORK_AREAS, mapMarkets, jobMarketOf } from "../shared/markets.js";
 import { RADIUS_CHOICES, parseCenter, zipNearErrText, fillZipsAndTowns, townsForTyped, takenBy, splitZips, splitTowns, citiesFromFound } from "../shared/zipnear.js";
 import { licenseActive } from "../shared/licensecheck.js";
 import { SUPPLIERS, OTHER, materialLine, parseMaterialSource } from "../shared/suppliers.js";
@@ -8273,7 +8273,8 @@ export default function SubSub() {
               {jobView === "map" && jobsMapFor(kindOf(account)) ? (
                 <JobsMap jobs={jobs.filter((j) => !jobProperty || j.propertyId === jobProperty)}
                   subs={subs} visits={visits} now={now} today={todayKey}
-                  onOpenJob={openJob} propName={propName} />
+                  onOpenJob={openJob} propName={propName}
+                  properties={properties} myCompany={myCompany} />
               ) : jobView === "timeline" ? (
                 <JobsTimeline subs={subs}
                   jobs={jobs.filter((j) => !jobProperty || j.propertyId === jobProperty)}
@@ -28240,7 +28241,7 @@ function useMapPoints(of, key = "") {
 // mark with the map's name in the upper left, out of the way of every
 // control and never in the way of a press (pointer-events:none).
 function PinMap({ pins, renderCard, pinLabel, pinTone, legend = null, emptyText, ariaLabel,
-  title = "Map", hq = null, hqName = "" }) {
+  title = "Map", hq = null, hqName = "", fitHq = true }) {
   const box = useRef(null);
   const mapRef = useRef(null);
   const markers = useRef([]);
@@ -28358,7 +28359,9 @@ function PinMap({ pins, renderCard, pinLabel, pinTone, legend = null, emptyText,
     // lone place (the HQ with no jobs, or one pin and no HQ) opens on its
     // area instead. With nothing to show, that area is the home area, set a
     // little above the middle so the empty note under it does not cover it.
-    const pts = hq ? [...pins, { lat: hq.lat, lng: hq.lng }] : pins;
+    // A map of one market frames that market's work: the office may be two
+    // markets away, and framing both would draw a state to show a street.
+    const pts = hq && fitHq ? [...pins, { lat: hq.lat, lng: hq.lng }] : pins;
     const b = pinBounds(pts);
     if (b && (b[0][0] !== b[1][0] || b[0][1] !== b[1][1])) {
       map.fitBounds(b, { padding: 64, maxZoom: 14, duration: 0 });
@@ -28366,7 +28369,7 @@ function PinMap({ pins, renderCard, pinLabel, pinTone, legend = null, emptyText,
       map.jumpTo({ center: b[0], zoom: pins.length ? 13 : 10, offset: pins.length ? [0, 0] : [0, -70] });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lib, pinsKey, failed, hq?.lat, hq?.lng, hqName]);
+  }, [lib, pinsKey, failed, hq?.lat, hq?.lng, hqName, fitHq]);
 
   const openKey = picked || hover;
   const open = pins.find((p) => p.key === openKey);
@@ -28531,9 +28534,39 @@ function MapUnplaced({ pending, noAddress, failed, nameOf, onOpen }) {
 // history -- with the company on each job on the pin, so "who is where
 // today" is the first thing it answers. The pin's colour is the job line's
 // own flag, through jobLineFlag, so the map and the list never disagree.
-function JobsMap({ jobs, subs = [], visits = [], now, today, onOpenJob, propName = () => "" }) {
+// ONE MAP PER MARKET. A map of every job an account has is a map of a state,
+// and the question somebody brings to it is "what is on in Tacoma". So the map
+// is split by market -- the work areas from Where you work, then the sell
+// markets -- and opens on the market with the most current work. All is still
+// one press away, and a job in no market has its own tab rather than
+// vanishing, because a job the map does not show is a job nobody plans for.
+function JobsMap({ jobs, subs = [], visits = [], now, today, onOpenJob, propName = () => "",
+  properties = [], myCompany = null }) {
   const pts = useMapPoints("jobs", String(jobs.length));
-  const current = jobs.filter((j) => !jobIsClosed(j) && !j.readOnly);
+  const nav = React.useContext(AppNav);
+  const [sell, setSell] = useState([]);
+  useEffect(() => {
+    let live = true;
+    // Sell markets are Scale; on Basic this answers a refusal and the map is
+    // split by work areas alone, which is all that account has.
+    api.listMarkets().then((r) => { if (live && Array.isArray(r?.markets)) setSell(r.markets); }).catch(() => {});
+    return () => { live = false; };
+  }, []);
+  const cov = myCompany?.coverage;
+  const markets = mapMarkets(cov?.mode === "areas" && Array.isArray(cov.areas) ? cov.areas : [], sell);
+  const allCurrent = jobs.filter((j) => !jobIsClosed(j) && !j.readOnly);
+  const marketKeyOf = (j) => {
+    const p = properties.find((x) => x.id === j.propertyId);
+    return jobMarketOf(markets, { zip: j.zip || p?.zip, city: j.area || p?.city, state: p?.state })?.key || "none";
+  };
+  const counts = {};
+  allCurrent.forEach((j) => { const k = marketKeyOf(j); counts[k] = (counts[k] || 0) + 1; });
+  const busiest = markets.slice().sort((a, b) => (counts[b.key] || 0) - (counts[a.key] || 0))[0];
+  const [pick, setPick] = useState(null);
+  const valid = (k) => k === "all" || (k === "none" && counts.none) || markets.some((m) => m.key === k);
+  const sel = pick && valid(pick) ? pick : busiest && counts[busiest.key] ? busiest.key : "all";
+  const selName = sel === "all" ? "" : sel === "none" ? "no market" : markets.find((m) => m.key === sel)?.name || "";
+  const current = sel === "all" ? allCurrent : allCurrent.filter((j) => marketKeyOf(j) === sel);
   const byId = Object.fromEntries(current.map((j) => [j.id, j]));
   const who = (j) => [...new Set(j.trades.map((t) => j.assignments[t]).filter(Boolean)
     .map((a) => a.company || subs.find((s) => s.id === a.subId)?.company).filter(Boolean))];
@@ -28582,9 +28615,38 @@ function JobsMap({ jobs, subs = [], visits = [], now, today, onOpenJob, propName
   return (
     <div className="jobs-map">
       {pts.error && <p className="billing-err" role="alert">{pts.error}</p>}
+      {markets.length ? (
+        <div className="map-markets" role="tablist" aria-label="Markets" data-map-markets>
+          {markets.map((m) => (
+            <button key={m.key} type="button" role="tab" aria-selected={sel === m.key}
+              className={sel === m.key ? "on" : ""} data-map-market={m.name} onClick={() => setPick(m.key)}>
+              <MapPin size={13} /> {m.name} <span className="mm-n">{counts[m.key] || 0}</span>
+            </button>
+          ))}
+          {counts.none ? (
+            <button type="button" role="tab" aria-selected={sel === "none"} className={sel === "none" ? "on" : ""}
+              data-map-market="none" onClick={() => setPick("none")}>
+              {tt("Not in a market")} <span className="mm-n">{counts.none}</span>
+            </button>
+          ) : null}
+          <button type="button" role="tab" aria-selected={sel === "all"} className={sel === "all" ? "on" : ""}
+            data-map-market="all" onClick={() => setPick("all")}>
+            {tt("All markets")} <span className="mm-n">{allCurrent.length}</span>
+          </button>
+        </div>
+      ) : (
+        <p className="fine map-markets-none" data-map-markets-none>
+          {tt("Add your markets to see one map for each.")}
+          {nav?.goAccount ? <>{" "}<button className="link-btn" onClick={() => nav.goAccount("markets")}>{tt("Open My markets")}</button></> : null}
+        </p>
+      )}
       <PinMap pins={pins} renderCard={card} pinLabel={labelOf} pinTone={toneOf}
-        ariaLabel="Map of current jobs" title="Job Map" hq={pts.hq}
-        emptyText={pts.loading ? "Finding your jobs…" : current.length ? "None of your current jobs could be placed yet." : "No current jobs to show."}
+        ariaLabel={selName ? `Map of current jobs in ${selName}` : "Map of current jobs"}
+        title={sel === "all" || sel === "none" ? "Job Map" : `${selName} Job Map`} hq={pts.hq}
+        fitHq={sel === "all" || !pins.length}
+        emptyText={pts.loading ? "Finding your jobs…"
+          : current.length ? "None of these current jobs could be placed yet."
+          : selName && sel !== "none" ? `No current jobs in ${selName}.` : "No current jobs to show."}
         legend={<>
           <span><i className="map-key tone-ok" /> On track</span>
           <span><i className="map-key tone-wait" /> Waiting on a reply or a time</span>
@@ -56109,6 +56171,14 @@ span.insp-cl-check{cursor:default}
 /* 085. Maps. The box fills most of a tablet screen and never less than a
    phone can use; the card floats beside its pin, or docks at the foot on a
    narrow box, because a card off the edge of a phone cannot be read. */
+/* One map per market: a row of market tabs over the map. It never wraps: on a
+   phone it scrolls sideways inside itself, so the map stays where it is. */
+.map-markets{display:flex;gap:6px;overflow-x:auto;margin:0 0 12px;padding-bottom:2px;scrollbar-width:thin}
+.map-markets button{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 14px;border:1px solid var(--line);border-radius:3px;background:var(--card);color:var(--ink);font:inherit;font-size:14px;font-weight:600;white-space:nowrap;cursor:pointer}
+.map-markets button.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.map-markets .mm-n{font-size:12px;font-weight:700;padding:1px 7px;border-radius:999px;background:var(--paper);color:var(--ink-soft)}
+.map-markets button.on .mm-n{background:rgba(255,255,255,.18);color:#fff}
+.map-markets-none{margin:0 0 10px}
 .map-wrap{position:relative;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#eef0ec}
 .map-box{width:100%;height:min(68dvh,640px);min-height:340px}
 /* Full screen is the whole viewport, legend included, above the app chrome

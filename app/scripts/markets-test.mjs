@@ -23,7 +23,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeD1, freshDb } from "./lib/d1-sqlite.mjs";
 import { runCheck } from "./lib/check-sql.mjs";
-import { validMarket, marketFor, servicesNotOffered, weatherTalk } from "../shared/markets.js";
+import { validMarket, marketFor, servicesNotOffered, weatherTalk, mapMarkets, jobMarketOf } from "../shared/markets.js";
 import { rankWindow, bookingLeaderboard } from "../shared/leads.js";
 
 const app = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -172,6 +172,21 @@ const json = async (r) => [r.status, await r.json().catch(() => ({}))];
   const { env } = seed({ drop: true });
   const [s, b] = await json(await call(env, "/api/markets"));
   ck("without 112 the list names the migration", s === 503 || b.migration === "112_markets" || b.migration === "112", `${s} ${JSON.stringify(b)}`);
+}
+
+
+// The jobs map, one market at a time.
+{
+  const mm = mapMarkets([{ id: "a1", name: "North", zips: ["98109"], cities: [] }],
+    [{ id: "m1", name: "north", zips: ["98101"], cities: [] }, { id: "m2", name: "Tacoma", zips: [], cities: [{ city: "Tacoma", state: "WA" }] },
+     { id: "m3", name: "Off", zips: ["98001"], cities: [], active: false }]);
+  ck("map markets: work areas first, a sell market of the same name once, inactive left out",
+    JSON.stringify(mm.map((m) => m.name)) === JSON.stringify(["North", "Tacoma"]), JSON.stringify(mm.map((m) => m.name)));
+  ck("a job is in the market its ZIP is in", jobMarketOf(mm, { zip: "98109" })?.name === "North");
+  ck("a job with a town and no state matches the one market listing that town", jobMarketOf(mm, { city: " tacoma " })?.name === "Tacoma");
+  const two = [...mm, { key: "x", name: "Other", active: true, zips: [], cities: [{ city: "Tacoma", state: "OR" }] }];
+  ck("two markets with that town is a guess, so no market", jobMarketOf(two, { city: "Tacoma" }) === null);
+  ck("a town with a state is matched on both", jobMarketOf(two, { city: "Tacoma", state: "OR" })?.name === "Other");
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -203,3 +203,35 @@ export function dedupeMarkets(markets = [], { fixed = () => false } = {}) {
   }
   return out;
 }
+
+// THE JOBS MAP, ONE MARKET AT A TIME. The markets a map is split by are the
+// account's work areas (Where you work) and then its sell markets (Where you
+// sell), one entry per name: a mirrored sell market carries its area's name,
+// and listing both would draw one place twice. Inactive sell markets are left
+// out. Each entry keeps where it came from so the screen can say so.
+export function mapMarkets(workAreas = [], sellMarkets = []) {
+  const out = [], seen = new Set();
+  const add = (m, from) => {
+    const name = String(m?.name ?? "").trim();
+    if (!name || seen.has(norm(name))) return;
+    seen.add(norm(name));
+    out.push({ key: `${from}:${m.id || name}`, name, from, active: true,
+      zips: Array.isArray(m.zips) ? m.zips : [], cities: Array.isArray(m.cities) ? m.cities : [] });
+  };
+  (workAreas || []).forEach((a) => add(a, "work"));
+  (sellMarkets || []).filter((m) => m && m.active !== false).forEach((m) => add(m, "sell"));
+  return out;
+}
+
+// The market a job is in: the lead rule (ZIP, then town and state). A job typed
+// with a town and no state -- the job form asks for a city, not a state -- is
+// matched on the town alone, but only when exactly one market lists a town of
+// that name: two Springfields is a guess, and a guess files a job in the wrong
+// market with nothing on screen looking wrong.
+export function jobMarketOf(markets = [], { zip, city, state } = {}) {
+  const hit = marketFor(markets, { zip, city, state });
+  if (hit || !norm(city) || String(state ?? "").trim()) return hit;
+  const c = norm(city);
+  const named = (markets || []).filter((m) => m && m.active !== false && (m.cities || []).some((x) => norm(x.city) === c));
+  return named.length === 1 ? named[0] : null;
+}
