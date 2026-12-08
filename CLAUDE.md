@@ -18582,6 +18582,13 @@ refactor.
   they were written at 14px and pills, and `#crm` is not in the skin's
   squared list, so the radius is set on the page. `test:sitetools` reads the
   computed radius; putting the pills back fails three.
+  **And the section is a dark band** (`var(--forest)`, slate under the skin) with
+  a soft green light in one corner, a green-outlined tag, numbered cards (01-06)
+  on a hairline grid that light up green on hover, and Customer and Job marked
+  in green in the stage row, so the sales half reads as its own place between
+  two light sections. `test:sitetools` checks the band is dark with white
+  headings and the cards are numbered. **Not looked at in a screenshot**: a
+  local server for one was refused in this session.
 
 ## Working here
 

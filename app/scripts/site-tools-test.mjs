@@ -444,12 +444,20 @@ console.log("\n-- on a phone --");
         beforeInts: !!sec && !!document.querySelector("#integrations") &&
           sec.getBoundingClientRect().top < document.querySelector("#integrations").getBoundingClientRect().top,
         tops: tops.size,
+        bg: getComputedStyle(sec).backgroundColor,
+        h2: getComputedStyle(sec.querySelector("h2")).color,
+        nums: document.querySelectorAll("#crm .crm-num").length,
         radius: Math.max(0, ...[...document.querySelectorAll("#crm .crm-feat, #crm .crm-flow li:not(.arrow)")]
           .map((e) => parseFloat(getComputedStyle(e).borderTopLeftRadius) || 0)),
       };
     });
     t.ck(`at ${width}px the CRM section is on the home page with six cards`, r.has && r.cards === 6, JSON.stringify(r));
     t.ck(`at ${width}px the CRM cards sit ${cols} to a row, inside the page`, r.perRow === cols && r.inside && r.over <= 1, JSON.stringify(r));
+    {
+      const lum = (c) => { const m = (c || "").match(/\d+(\.\d+)?/g) || []; return (0.2126 * m[0] + 0.7152 * m[1] + 0.0722 * m[2]) / 255; };
+      t.ck(`at ${width}px the CRM section is a dark band with white headings, so it stands out`, lum(r.bg) < 0.2 && lum(r.h2) > 0.9, `${r.bg} / ${r.h2}`);
+      t.ck(`at ${width}px each CRM card is numbered`, r.nums === 6, String(r.nums));
+    }
     t.ck(`at ${width}px the CRM cards and stages are square (3px or less), like the rest of the site`, r.radius <= 3, String(r.radius));
     if (width === 1200) {
       t.ck("the CRM CTA opens the CRM answer on pricing", r.cta === "pricing.html#crm", r.cta);

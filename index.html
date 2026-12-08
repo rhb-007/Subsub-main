@@ -266,24 +266,38 @@ nav.top a.btn-gold:hover{color:#20160A}
    The sales half of the product, said on the page most people land on. Every
    card is a thing the CRM does today; texting opens the phone's own messages
    app, so it is worded as texting from your phone, never as SubSub sending. */
-#crm{border-top:1px solid var(--rule)}
+#crm{position:relative;overflow:hidden;background:var(--forest);color:#fff;
+  border-top:1px solid var(--forest-line)}
+/* A soft green light in one corner, so the band reads as its own place. */
+#crm::before{content:"";position:absolute;inset:-30% -10% auto auto;width:60%;height:90%;
+  background:radial-gradient(closest-side,rgba(95,211,154,.18),rgba(95,211,154,0));pointer-events:none}
+#crm .wrap{position:relative}
+#crm h2{color:#fff}
+#crm .lede{color:#b9c4cf}
 .crm-tag{display:inline-block;font-size:11.5px;font-weight:700;letter-spacing:.07em;
-  text-transform:uppercase;color:var(--gold-ink)}
+  text-transform:uppercase;color:var(--accent-on-dark,#5fd39a);
+  border:1px solid rgba(95,211,154,.45);background:rgba(95,211,154,.08);padding:5px 10px;border-radius:3px}
 .crm-flow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:26px;
   padding:0;list-style:none}
-.crm-flow li{font-size:14px;font-weight:700;padding:6px 13px;border-radius:3px;
-  background:var(--bone);border:1px solid var(--rule)}
-.crm-flow li.arrow{padding:0;border:0;background:none;color:var(--muted);font-weight:400}
-.crm-flow li.win{background:var(--forest);border-color:var(--forest);color:#fff}
-.crm-feats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin-top:34px}
-.crm-feat{padding:22px 22px 20px;background:#fff;border:1px solid var(--rule);
-  border-top:3px solid var(--forest);border-radius:3px}
-.crm-feat h3{font-size:18px;letter-spacing:-.02em;line-height:1.25}
-.crm-feat p{margin-top:8px;font-size:15px;color:var(--muted);line-height:1.55}
+.crm-flow li{font-size:14px;font-weight:700;padding:7px 13px;border-radius:3px;
+  background:rgba(255,255,255,.05);border:1px solid var(--forest-line,#2c3a48);color:#dbe3ea}
+.crm-flow li.arrow{padding:0;border:0;background:none;color:#6f7f8f;font-weight:400}
+.crm-flow li.win{background:var(--gold,#1f7a4f);border-color:var(--accent-on-dark,#5fd39a);color:#fff}
+.crm-flow li.job{border-color:var(--accent-on-dark,#5fd39a);color:var(--accent-on-dark,#5fd39a)}
+.crm-feats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;margin-top:34px;
+  background:var(--forest-line,#2c3a48);border:1px solid var(--forest-line,#2c3a48)}
+.crm-feat{padding:24px 24px 22px;background:#131c26;border-radius:3px;
+  border-top:2px solid transparent;transition:border-color .15s,background .15s}
+.crm-feat:hover{background:#17222e;border-top-color:var(--accent-on-dark,#5fd39a)}
+.crm-num{display:block;font-family:var(--mono,ui-monospace,monospace);font-size:13px;
+  letter-spacing:.06em;color:var(--accent-on-dark,#5fd39a)}
+.crm-feat h3{margin-top:10px;font-size:18px;letter-spacing:-.02em;line-height:1.25;color:#fff}
+.crm-feat p{margin-top:8px;font-size:15px;color:#a9b5c1;line-height:1.55}
 .crm-cta{display:flex;flex-wrap:wrap;align-items:center;gap:14px 22px;margin-top:34px}
-.crm-cta .crm-fine{font-size:15px;color:var(--muted);max-width:46ch}
+.crm-cta .crm-fine{font-size:15px;color:#a9b5c1;max-width:46ch}
+.crm-cta .crm-fine a{color:var(--accent-on-dark,#5fd39a)}
 @media (max-width:1000px){ .crm-feats{grid-template-columns:repeat(2,minmax(0,1fr))} }
-@media (max-width:620px){ .crm-feats{grid-template-columns:1fr;gap:14px} }
+@media (max-width:620px){ .crm-feats{grid-template-columns:1fr} }
 
 /* ---------- pricing ---------- */
 .plans{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-top:44px}
@@ -959,30 +973,36 @@ body.nav-open{overflow:hidden}
         <li>Prospect</li><li class="arrow" aria-hidden="true">&rarr;</li>
         <li>Opportunity</li><li class="arrow" aria-hidden="true">&rarr;</li>
         <li class="win">Customer</li><li class="arrow" aria-hidden="true">&rarr;</li>
-        <li>Job</li>
+        <li class="job">Job</li>
       </ul>
       <div class="crm-feats">
         <div class="crm-feat">
+          <span class="crm-num" aria-hidden="true">01</span>
           <h3>Every lead in one pipeline</h3>
           <p>Leads come in from your website form, your phone team or your other systems, and move from lead to prospect, opportunity and customer, each with its next step.</p>
         </div>
         <div class="crm-feat">
+          <span class="crm-num" aria-hidden="true">02</span>
           <h3>Book estimates from a call script</h3>
           <p>Your team books the appointment while the homeowner is on the phone, with the right questions for roofing, siding, windows and gutters, and both decision makers asked to be there.</p>
         </div>
         <div class="crm-feat">
+          <span class="crm-num" aria-hidden="true">03</span>
           <h3>A calendar that syncs</h3>
           <p>Every estimate lands on the sales calendar and syncs to Google, Outlook or Apple Calendar, and nobody is booked over something already on theirs.</p>
         </div>
         <div class="crm-feat">
+          <span class="crm-num" aria-hidden="true">04</span>
           <h3>One inbox for every lead</h3>
           <p>Email from SubSub or your own Gmail or Outlook, text from your phone, print a letter, and log calls, all in one conversation with what each homeowner agreed to.</p>
         </div>
         <div class="crm-feat">
+          <span class="crm-num" aria-hidden="true">05</span>
           <h3>Follow-ups that happen</h3>
           <p>Set follow-ups and automatic email sequences that stop on their own when the homeowner replies, books or buys.</p>
         </div>
         <div class="crm-feat">
+          <span class="crm-num" aria-hidden="true">06</span>
           <h3>Estimates they sign online</h3>
           <p>Send an estimate with your logo, line items and a proposed schedule. They sign from a link, and a signed estimate becomes a job with one press.</p>
         </div>
@@ -993,7 +1013,7 @@ body.nav-open{overflow:hidden}
       </p>
       <div class="crm-cta">
         <a class="btn btn-gold btn-lg" href="pricing.html#crm">See the CRM on Scale</a>
-        <a class="btn btn-ghost btn-lg" href="book-a-demo.html">Book a demo</a>
+        <a class="btn btn-ghost-d btn-lg" href="book-a-demo.html">Book a demo</a>
         <span class="crm-fine">Already use another CRM? <a href="#integrations">Connect it instead</a>.</span>
       </div>
     </div>
