@@ -93,7 +93,7 @@ import { mayRetouch, isOptedOut, RETOUCH_WINDOW_DAYS } from "../shared/retouch.j
 import { inviteStage, dedupe, rank, summarise } from "../shared/stuck.js";
 import { INBOX_DAYS, INBOX_ASKS_PER_HOUR, inboxState, inboxRow, rankInbox,
   inboxSummary } from "../shared/inbox.js";
-import { shouldNudgeEmbed, EMBED_NUDGE_AT, cleanHomeUrl } from "../shared/embed.js";
+import { shouldNudgeEmbed, EMBED_NUDGE_AT, cleanHomeUrl, leadFormLoaderJs } from "../shared/embed.js";
 import { canRequestQuotes, quotableSubs, validInvitees, canQuote, validQuote,
   quoteJobShape, rankQuotes, canAward, requestState, MAX_INVITES } from "../shared/quotes.js";
 import { isSupplier, materialLine, OTHER } from "../shared/suppliers.js";
@@ -29556,6 +29556,32 @@ export async function crmSequenceSweep(env, nowMs = Date.now()) {
 // The website lead form. Public, by the account's subdomain, rate-limited per
 // visitor and per account. It answers the same whether the homeowner was new
 // or already a lead, so it cannot be used to ask who is in the CRM.
+// 120. The form asks for a ZIP and not a city or state, which the ZIP already
+// says. Filled in from the Census table when they were not sent.
+function webLeadTown(b) {
+  if (String(b.city || "").trim()) return { city: b.city, state: b.state };
+  const t = townOfZip(String(b.zip || "").replace(/\D/g, "").slice(0, 5));
+  return t ? { city: t.city, state: t.state } : { city: b.city, state: b.state };
+}
+
+// 120. The script the pasted snippet loads: the form, built from what is
+// saved in SubSub right now (the trades, the words, the account's colors on
+// Scale). Cached for five minutes, so a change reaches every website it is on
+// within that. An unknown account, or one that does not sell to homeowners,
+// gets a script that draws nothing rather than an error on their page.
+app.get("/api/public/lead-form/:file", async (c) => {
+  const m = String(c.req.param("file") || "").toLowerCase().match(/^([a-z0-9-]{1,63})\.js$/);
+  const js = (body, maxAge = 300) => new Response(body, { headers: { "Content-Type": "application/javascript; charset=utf-8",
+    "Cache-Control": `public, max-age=${maxAge}`, "X-Content-Type-Options": "nosniff", "Access-Control-Allow-Origin": "*" } });
+  if (!m) return js("/* SubSub: no such form */", 60);
+  const acct = await c.env.DB.prepare(`SELECT id, name, kind, subdomain, plan, comped, theme FROM accounts WHERE subdomain = ?`).bind(m[1]).first();
+  if (!acct || !takesAppointments(acct.kind)) return js("/* SubSub: no such form */", 60);
+  const w = await webFormSettingsOf(c.env, acct.id);
+  const theme = accountOnScale(acct) ? parseJson(acct.theme) : null;
+  return js(leadFormLoaderJs({ subdomain: acct.subdomain, accountName: acct.name, theme, services: w.services,
+    intro: w.intro, consent: w.consent, thanks: w.thanks }));
+});
+
 app.post("/api/public/lead/:subdomain", async (c) => {
   const rl = await rateLimit(c.env, "web-lead", clientIp(c), { limit: 10, windowMinutes: 60 });
   if (!rl.ok) return c.json({ error: "rate_limited" }, 429);
@@ -29568,7 +29594,7 @@ app.post("/api/public/lead/:subdomain", async (c) => {
   const problem = webLeadProblem(b);
   if (problem) return c.json({ error: problem }, 400);
   const chk = validLead({ firstName: b.firstName, lastName: b.lastName, phone: b.phone, email: b.email,
-    address: { street: b.street, city: b.city, state: b.state, zip: b.zip },
+    address: { street: b.street, ...webLeadTown(b), zip: b.zip },
     services: webLeadServices(b.services, { trades: TRADES, services: APPT_SERVICE_LIST }).services, stage: "lead", source: "website" }, { role: "callcenter" });
   if (!chk.ok) return c.json({ error: chk.error, field: chk.field }, 400);
   const acctRl = await rateLimit(c.env, "web-lead-acct", acct.id, { limit: 300, windowMinutes: 24 * 60 });

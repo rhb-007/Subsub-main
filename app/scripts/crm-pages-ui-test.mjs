@@ -318,11 +318,13 @@ try {
   t.ck("the form shows one consent statement for every channel", /call, text and email/.test(consent) && /Reply STOP/.test(consent), consent);
   await click(page, '[data-lead-form-service="plumbing"]');
   await wait(200);
-  await page.evaluate(() => [...document.querySelectorAll("[data-lead-form-embed] .seg-tabs button")].find((b) => /code/i.test(b.innerText))?.click());
-  await wait(200);
-  const code = await page.evaluate(() => document.querySelector("[data-lead-form-code]")?.innerText || "");
+  await wait(400);
+  const pfh = await page.$("[data-lead-form-preview]");
+  const pf = pfh && await pfh.contentFrame();
+  const code = pf ? await pf.evaluate(() => document.querySelector("#subsub-lead")?.outerHTML || "") : "";
   t.ck("a trade picked is on the form", /value="plumbing"/.test(code) && /value="roofing"/.test(code), code.slice(0, 80));
-  t.ck("with one consent box, unticked", (code.match(/name="consent/g) || []).length === 1 && !/consentEmail|consentPhone/.test(code));
+  t.ck("with one consent box, unticked", (code.match(/name="consent/g) || []).length === 1 && !/consentEmail|consentPhone/.test(code)
+    && !/name="consent"[^>]*checked/.test(code));
   t.ck("and nothing crashed", crashes.length === 0, crashes.join(" | "));
   await ctx.close();
 } catch (err) {

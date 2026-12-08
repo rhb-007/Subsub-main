@@ -481,10 +481,10 @@ export const leadFormServiceIds = (ids) => {
   const ok = (Array.isArray(ids) ? ids : []).filter((id) => TRADES.some((t) => t.id === id));
   return ok.length ? [...new Set(ok)] : LEAD_FORM_SERVICES;
 };
-export function leadFormHtml({ subdomain, accountName, theme = null, apiOrigin = API_ORIGIN, services = null,
+export function leadFormParts({ subdomain, accountName, theme = null, apiOrigin = API_ORIGIN, services = null,
   intro = null, consent = null, thanks = null, preview = false } = {}) {
   const sub = String(subdomain || "").toLowerCase().replace(/[^a-z0-9-]/g, "");
-  if (!sub) return "";
+  if (!sub) return null;
   // THE SAME DESIGN AS THE SIGN-UP FORM ON BRANDING (applyFormHtml): two steps
   // with dots, the same labels, inputs and chips, a confirmation panel with a
   // tick, and Powered by SubSub. Two forms from one account pasted onto one
@@ -504,20 +504,19 @@ export function leadFormHtml({ subdomain, accountName, theme = null, apiOrigin =
   const thanksText = String(thanks || "").trim() || WEB_THANKS_DEFAULT;
   const chips = leadFormServiceIds(services).map((id) => TRADES.find((t) => t.id === id)).map((s) =>
     `<label class="ss-chip"><input type="checkbox" name="services" value="${s.id}"> ${esc(s.label)}</label>`).join("\n        ");
-  return `<!-- ${esc(accountName || "SubSub").replace(/-{2,}/g, "-")} estimate request form, from SubSub. Requests land in your SubSub CRM. -->
-<div id="subsub-lead">
+  const markup = `<div id="subsub-lead">
   <p class="ss-intro">${esc(introText)}</p>
   <form class="ss-form" novalidate>
     <div class="ss-steps" aria-hidden="true"><span class="ss-dot on"></span><span class="ss-dot"></span></div>
     <p class="ss-count">Step <span class="ss-at">1</span> of 2</p>
 
     <div class="ss-step" data-step="1">
-      <span class="ss-label">What do you need? <b>*</b></span>
+      <span class="ss-label">What work do you need? <b>*</b></span>
       <div class="ss-chips">
         ${chips}
       </div>
-      <label class="ss-f"><span>Tell us about the project</span>
-        <textarea name="message" rows="4" placeholder="What's going on, and anything we should know"></textarea></label>
+      <label class="ss-f"><span>Anything we should know? <i>Optional</i></span>
+        <textarea name="message" rows="3" placeholder="For example: leaking over the kitchen, roof is about 20 years old"></textarea></label>
     </div>
 
     <div class="ss-step" data-step="2" hidden>
@@ -528,20 +527,16 @@ export function leadFormHtml({ subdomain, accountName, theme = null, apiOrigin =
           <input type="text" name="lastName" autocomplete="family-name" /></label>
       </div>
       <div class="ss-row">
-        <label class="ss-f"><span>Mobile</span>
+        <label class="ss-f"><span>Mobile phone</span>
           <input type="tel" name="phone" autocomplete="tel" /></label>
         <label class="ss-f"><span>Email</span>
           <input type="email" name="email" autocomplete="email" /></label>
       </div>
-      <p class="ss-hint">A mobile number or an email, so we can reach you.</p>
-      <label class="ss-f"><span>Street address</span>
-        <input type="text" name="street" autocomplete="street-address" /></label>
+      <p class="ss-hint">A phone number or an email, so we can reach you.</p>
       <div class="ss-row">
-        <label class="ss-f ss-grow"><span>City</span>
-          <input type="text" name="city" autocomplete="address-level2" /></label>
-        <label class="ss-f ss-short"><span>State</span>
-          <input type="text" name="state" maxlength="2" autocomplete="address-level1" /></label>
-        <label class="ss-f ss-short"><span>ZIP</span>
+        <label class="ss-f ss-grow"><span>Street address of the project</span>
+          <input type="text" name="street" autocomplete="street-address" /></label>
+        <label class="ss-f ss-short"><span>ZIP <b>*</b></span>
           <input type="text" name="zip" inputmode="numeric" maxlength="5" autocomplete="postal-code" /></label>
       </div>
       <label class="ss-ok"><input type="checkbox" name="consent"> <span class="ss-consent">${esc(consentText)}</span></label>
@@ -572,9 +567,8 @@ export function leadFormHtml({ subdomain, accountName, theme = null, apiOrigin =
     <span>Powered by</span>
 ${SUBSUB_MARK_SVG}
   </a>
-</div>
-<style>
-#subsub-lead{container-type:inline-size;width:100%;max-width:560px;box-sizing:border-box;font:inherit;color:inherit;text-align:left}
+</div>`;
+  const css = `#subsub-lead{container-type:inline-size;width:100%;max-width:560px;box-sizing:border-box;font:inherit;color:inherit;text-align:left}
 #subsub-lead *,#subsub-lead *::before,#subsub-lead *::after{box-sizing:border-box}
 #subsub-lead .ss-intro{margin:0 0 16px;font-size:16px;line-height:1.5}
 #subsub-lead .ss-form{display:flex;flex-direction:column;gap:14px;font:inherit;color:inherit}
@@ -588,10 +582,11 @@ ${SUBSUB_MARK_SVG}
 #subsub-lead .ss-f{display:flex;flex-direction:column;gap:5px;font-size:14px;min-width:0}
 #subsub-lead .ss-f > span,#subsub-lead .ss-label{font-weight:600;font-size:14px}
 #subsub-lead .ss-f b,#subsub-lead .ss-label b{color:#b5442e;font-weight:600}
+#subsub-lead .ss-f i{font-style:normal;font-weight:400;opacity:.65;margin-left:4px}
 #subsub-lead .ss-hint{margin:-6px 0 0;font-size:12.5px;opacity:.7}
 #subsub-lead .ss-row{display:flex;gap:12px;flex-wrap:wrap}
 #subsub-lead .ss-row > .ss-f{flex:1 1 150px}
-#subsub-lead .ss-row > .ss-short{flex:0 1 90px}
+#subsub-lead .ss-row > .ss-short{flex:0 1 110px}
 #subsub-lead input[type=text],#subsub-lead input[type=email],#subsub-lead input[type=tel],#subsub-lead textarea{
   font:inherit;font-size:16px;line-height:1.4;padding:10px 12px;min-height:44px;border:1px solid #c9d2cc;border-radius:8px;
   background:#fff;color:#16241d;width:100%;margin:0}
@@ -641,9 +636,8 @@ ${SUBSUB_MARK_SVG}
   #subsub-lead .ss-actions button{width:100%}
   #subsub-lead .ss-done{padding:26px 16px}
 }
-</style>
-<script>
-(function () {
+`;
+  const js = `(function () {
   var root = document.getElementById("subsub-lead");
   if (!root) return;
   var PREVIEW = ${preview ? "true" : "false"};
@@ -667,11 +661,12 @@ ${SUBSUB_MARK_SVG}
   // Said on the step it is about, before they move on.
   function trouble(n) {
     var d = new FormData(form);
-    if (n === 1) return d.getAll("services").length ? null : "Pick what you need help with.";
+    if (n === 1) return d.getAll("services").length ? null : "Pick the work you need.";
     if (!d.get("firstName") && !d.get("lastName")) return "Please add your name.";
     var digits = String(d.get("phone") || "").replace(/\\D/g, "");
     if (!d.get("email") && digits.length < 10) return "Please add a mobile number or an email so we can reach you.";
     if (d.get("email") && !/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(String(d.get("email")))) return "That email address doesn't look right.";
+    if (!/^\\d{5}$/.test(String(d.get("zip") || "").trim())) return "Please add the 5-digit ZIP code of the project.";
     return null;
   }
   next.addEventListener("click", function () { var t = trouble(at); if (t) { bad(t); return; } show(at + 1); });
@@ -706,7 +701,7 @@ ${SUBSUB_MARK_SVG}
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         firstName: d.get("firstName"), lastName: d.get("lastName"), phone: d.get("phone"), email: d.get("email"),
-        street: d.get("street"), city: d.get("city"), state: String(d.get("state") || "").toUpperCase(), zip: d.get("zip"),
+        street: d.get("street"), zip: String(d.get("zip") || "").trim(),
         services: d.getAll("services"), message: d.get("message"), website: d.get("website"),
         consent: !!d.get("consent"), consentWords: root.querySelector(".ss-consent").textContent
       })
@@ -724,5 +719,48 @@ ${SUBSUB_MARK_SVG}
   });
   show(1);
 })();
-</script>`;
+`;
+  return { comment: `<!-- ${esc(accountName || "SubSub").replace(/-{2,}/g, "-")} estimate request form, from SubSub. Requests land in your SubSub CRM. -->`, markup, css, js };
 }
+// 120. WHAT IS PASTED IS A LOADER, NOT A COPY. The form on a customer's
+// website is built from what is saved in SubSub at the moment it loads, so a
+// trade added, a trade taken off or new consent words reach every page it is
+// on without anybody pasting anything again. Two lines: a box and a script.
+export function leadFormSnippet({ subdomain, accountName, apiOrigin = API_ORIGIN } = {}) {
+  const sub = String(subdomain || "").toLowerCase().replace(/[^a-z0-9-]/g, "");
+  if (!sub) return "";
+  return `<!-- ${esc(accountName || "SubSub").replace(/-{2,}/g, "-")} estimate request form, from SubSub. Change it in SubSub (CRM > Setup > Website form) and this page updates by itself. -->
+<div id="subsub-lead"></div>
+<script src="${esc(apiOrigin)}/api/public/lead-form/${sub}.js" async></script>`;
+}
+// The script that snippet loads. The markup and styles travel as JSON
+// strings, with "<" escaped so nothing in them can close a script tag, and
+// the form's own script runs once even if the snippet is pasted twice.
+export function leadFormLoaderJs(opts = {}) {
+  const p = leadFormParts(opts);
+  if (!p) return "";
+  const safe = (x) => JSON.stringify(String(x)).replace(/</g, "\\u003c")
+    .replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+  return `/* SubSub estimate request form. Built from your SubSub settings each time it loads. */
+(function () {
+  if (window.__subsubLeadForm) return;
+  var mount = document.getElementById("subsub-lead");
+  if (!mount) return;
+  window.__subsubLeadForm = true;
+  var box = document.createElement("div");
+  box.innerHTML = ${safe(p.markup)};
+  var root = box.firstElementChild;
+  var st = document.createElement("style");
+  st.textContent = ${safe(p.css)};
+  mount.parentNode.replaceChild(root, mount);
+  root.parentNode.insertBefore(st, root);
+  ${p.js.trim()}
+})();
+`;
+}
+export function leadFormHtml(opts = {}) {
+  const p = leadFormParts(opts);
+  if (!p) return "";
+  return `${p.comment}\n${p.markup}\n<style>\n${p.css}</style>\n<script>\n${p.js}</script>`;
+}
+

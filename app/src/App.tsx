@@ -142,7 +142,7 @@ import { STAGES, STAGE_LABEL, STAGE_NOTE, isOurs } from "../shared/stuck.js";
 import { rankQuotes, quoteSpread, requestState, stateLabel, quotableSubs,
   MAX_INVITES } from "../shared/quotes.js";
 import { PACK_KINDS, inLink, SHARE_DAYS } from "../shared/docshare.js";
-import { applyFormHtml, applyLink, applyUrl, applyTargetOk, signInUrl, signInButtonHtml, signUpButtonHtml, signUpNote, signInNote, cleanHomeUrl, HOME_URL_MAX, leadFormHtml, leadFormServiceIds, LEAD_FORM_SERVICES } from "../shared/embed.js";
+import { applyFormHtml, applyLink, applyUrl, applyTargetOk, signInUrl, signInButtonHtml, signUpButtonHtml, signUpNote, signInNote, cleanHomeUrl, HOME_URL_MAX, leadFormHtml, leadFormSnippet, leadFormServiceIds, LEAD_FORM_SERVICES } from "../shared/embed.js";
 import { LOST_REASONS, lostReasonLabel, dollarsToCents, centsText, salesReport, OPT_OUT_TEXT, STOP_TEXT, TEMPLATE_VARS,
   fillTemplate, leadVars, unsubscribePathToken, TEMPLATE_CHANNELS, MAX_TEXT_TEMPLATE, webConsentText, consentWarnings, WEB_INTRO_DEFAULT, WEB_INTRO_MAX, WEB_CONSENT_MAX, WEB_THANKS_DEFAULT, WEB_THANKS_MAX,
   PERIODS, periodRange, periodStats, inPeriod, periodMonths } from "../shared/crmsales.js";
@@ -34077,7 +34077,9 @@ function LeadFormEmbed({ subdomain, accountName, theme }) {
   }, []);
   const setPick = (ids) => { setPicked(ids); try { localStorage.setItem(key, JSON.stringify(ids)); } catch { /* private mode */ } };
   const formArgs = { subdomain, accountName, theme, services: picked, intro: words.intro, consent: words.consent, thanks: words.thanks };
-  const html = useMemo(() => leadFormHtml(formArgs), [subdomain, accountName, theme, picked, words]); // eslint-disable-line react-hooks/exhaustive-deps
+  // What is pasted is a loader (leadFormSnippet): the form on the website is
+  // built from what is saved here each time it loads, so Save is the change.
+  const html = useMemo(() => leadFormSnippet({ subdomain, accountName }), [subdomain, accountName]);
   const previewHtml = useMemo(() => leadFormHtml({ ...formArgs, preview: true }), [subdomain, accountName, theme, picked, words]); // eslint-disable-line react-hooks/exhaustive-deps
   const [copied, setCopied] = useState("");
   const [view, setView] = useState("preview");
@@ -34102,7 +34104,7 @@ function LeadFormEmbed({ subdomain, accountName, theme }) {
       const r = await api.saveCrmWebForm({ ...words, services: picked });
       const w = { intro: r.intro || "", consent: r.consent || "", thanks: r.thanks || "" };
       setWords(w); setSaved({ ...w, services: Array.isArray(r.services) && r.services.length ? r.services : null });
-      setSaveMsg("Saved. Copy the code again so your website gets the new words.");
+      setSaveMsg("Saved. Your website shows it within five minutes.");
     } catch (e) { setErr(e); }
     finally { setBusy(false); }
   };
@@ -34123,7 +34125,7 @@ function LeadFormEmbed({ subdomain, accountName, theme }) {
               className={`chip ${picked.includes(t.id) ? "on" : ""}`} onClick={() => toggle(t.id)}>{t.label}</button>
           ))}
         </div>
-        <span className="note">Pick at least one.</span>
+        <span className="note">Pick at least one, then Save below.</span>
       </section>
 
       <section className="lf-step" data-lf-step="2">
@@ -34178,7 +34180,8 @@ function LeadFormEmbed({ subdomain, accountName, theme }) {
         {view === "preview"
           ? <div className={`lf-prev-wrap ${width}`}><iframe key={previewKey} className="ecm-prev" title="Estimate request form preview" sandbox="allow-scripts allow-forms" srcDoc={wrapPreview(previewHtml)} data-lead-form-preview /></div>
           : <pre className="lf-code" data-lead-form-code><code>{html}</code></pre>}
-        <p className="note">The preview sends nothing. Fill it in to see the confirmation. A form already on your website keeps what it had until you copy and paste it again.</p>
+        <p className="note" data-lf-live>Paste these lines on your website once. After that, whatever you save here shows there by itself within five minutes: trades, words, colors. The preview sends nothing; fill it in to see the confirmation.</p>
+        <p className="note">Pasted the form before December 2026? That one was a copy and does not update. Replace it with these lines.</p>
       </section>
     </div>
   );

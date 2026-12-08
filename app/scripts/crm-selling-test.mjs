@@ -339,6 +339,28 @@ try {
   const oldCs = db.prepare(`SELECT script_version FROM sales_lead_consents WHERE lead_id = (SELECT id FROM sales_leads WHERE phone = '2535550197')`).get();
   ck("a form pasted before 120 still reads as before", st === 200 && oldCs?.script_version === WEB_CONSENT_VERSION_OLD
     && db.prepare(`SELECT COUNT(*) AS n FROM web_consent_texts`).get().n === before, JSON.stringify(oldCs));
+
+  console.log("\n-- 120. the pasted form loads what is saved --");
+  const loader = async (sub) => { const r = await pub(env, `/api/public/lead-form/${sub}.js`, { ip: "9.9.9.30" });
+    return [r.status, r.headers.get("content-type") || "", r.headers.get("cache-control") || "", await r.text()]; };
+  let [ls, lct, lcc, lj] = await loader("outerhome");
+  ck("the snippet's script answers as JavaScript, cached a few minutes", ls === 200 && /javascript/.test(lct) && /max-age=300/.test(lcc), `${ls} ${lct} ${lcc}`);
+  ck("built from what is saved: the trade and the words", /value=\\"roofing\\"/.test(lj) && !/value=\\"siding\\"/.test(lj)
+    && lj.includes("Free roof checks.") && lj.includes("Reply STOP to opt out."), lj.slice(0, 200));
+  let parsed = true; try { new Function(lj); } catch { parsed = false; }
+  ck("and it parses", parsed);
+  ck("nothing in it can close a script tag", !/<\/script/i.test(lj));
+  await json(await call(env, "/api/crm-web-form", { method: "PUT", body: { intro: "Book your free roof check.", consent: custom, services: ["roofing", "gutters"] } }));
+  [ls, , , lj] = await loader("outerhome");
+  ck("a change saved in SubSub is in the next load, with nothing pasted again", lj.includes("Book your free roof check.") && /value=\\"gutters\\"/.test(lj), lj.slice(0, 160));
+  [ls, , , lj] = await loader("nobody-here");
+  ck("an unknown account gets a script that draws nothing", ls === 200 && !/subsub-lead/.test(lj.replace(/\/\*.*\*\//, "")), lj);
+  [ls, , , lj] = await loader("soundpm");
+  ck("and so does one that does not sell to homeowners", ls === 200 && !/createElement/.test(lj), lj);
+  [st] = await json(await pub(env, "/api/public/lead/outerhome", { method: "POST",
+    body: { firstName: "Zip", phone: "2535550196", zip: "98406", services: ["roofing"], consent: false }, ip: "9.9.9.24" }));
+  const zipAddr = db.prepare(`SELECT city, state, zip FROM sales_leads WHERE phone = '2535550196'`).get() || {};
+  ck("a lead sent with only a ZIP gets its town from the ZIP", st === 200 && zipAddr.city === "Tacoma" && zipAddr.state === "WA", JSON.stringify(zipAddr));
 } catch (err) {
   console.error(err);
   fail++;

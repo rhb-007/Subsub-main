@@ -18648,9 +18648,30 @@ refactor.
     reached. The preview builds with `preview: true` and sends nothing.
   - `/api/crm-web-form` is admin or pm and Scale (in `CRM_PATHS`). Without 120
     the form still works with the standard words and the screen names the file.
-  `test:webformsetupui` (27) and `test:crmselling` (97). Mutations fire on the
+  - **What is pasted is a loader, not a copy** (`leadFormSnippet`): an empty
+    `#subsub-lead` box and a script from `GET /api/public/lead-form/<sub>.js`,
+    which builds the form from what is saved NOW (`leadFormLoaderJs`: trades,
+    words, and the account's colors on Scale). So Save is the change, and every
+    website it is on shows it within the five-minute cache. The markup and CSS
+    travel as JSON with `<` escaped, and the form's script runs once even if
+    the snippet is pasted twice. An unknown account, or a kind that does not
+    sell to homeowners, gets a script that draws nothing rather than an error
+    on their page. **Forms pasted before this are copies and do not update**,
+    and the screen says to replace them once.
+  - **The questions were cut to what a lead needs, each asked once.** *What can
+    we help with?* over *What do you need?* asked the same thing twice, so step
+    1 is *What work do you need?* (required) and *Anything we should know?
+    (optional)*. Step 2 is first name (required), last name, mobile phone,
+    email (one of the two required), the project's street, and **ZIP
+    (required)**. City and state are gone: the ZIP says both, and the route
+    fills them in (`webLeadTown`, from the Census table). The ZIP is what routes
+    a lead to a market and puts it on the map, so it is the one location field
+    required. The standard intro is *Request a free estimate. It takes about a
+    minute.*
+  `test:webformsetupui` (32) and `test:crmselling` (105). Mutations fire on the
   disabled Copy (2), the code colors (1, reproducing 1.06), the container query
-  (2) and the consent record (1). **Paste 120.**
+  (2), the consent record (1) and the loader ignoring saved settings (2).
+  **Paste 120.**
 
 ## Working here
 

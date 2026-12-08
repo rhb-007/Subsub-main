@@ -562,7 +562,7 @@ export const webConsentText = (accountName) =>
 // what it said, so "what did they agree to" is answerable later: the version
 // stored on the lead is a hash of the exact text, and the text itself is kept
 // in web_consent_texts under that hash.
-export const WEB_INTRO_DEFAULT = "Tell us what you need and we'll be in touch to set up a free estimate.";
+export const WEB_INTRO_DEFAULT = "Request a free estimate. It takes about a minute.";
 export const WEB_INTRO_MAX = 400;
 export const WEB_CONSENT_MAX = 1500;
 export const WEB_THANKS_DEFAULT = "Thanks for reaching out. Someone from our team will be in touch soon to set up your free estimate.";

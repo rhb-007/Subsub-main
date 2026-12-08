@@ -130,7 +130,9 @@ try {
   t.ck("on the code tab Copy is enabled", !onCode.disabled, JSON.stringify({ d: onCode.disabled }));
   const ratio = contrast(onCode.color, onCode.bg);
   t.ck("the code is high-contrast text", ratio >= 7, `${onCode.color} on ${onCode.bg} = ${ratio.toFixed(2)}`);
-  t.ck("and the code is there", /id="subsub-lead"/.test(onCode.text), onCode.text.slice(0, 60));
+  t.ck("and the code is the two-line loader", /<div id="subsub-lead"><\/div>/.test(onCode.text)
+    && /<script src="https:\/\/api\.subsub\.work\/api\/public\/lead-form\/outerhome\.js" async><\/script>/.test(onCode.text), onCode.text);
+  t.ck("which carries no words to go stale", !/consent|Roofing|ss-form/.test(onCode.text.replace(/<!--[\s\S]*?-->/g, "")), onCode.text);
 
   console.log("\n-- the words --");
   await click(page, '[data-lf-tab="preview"]');
@@ -141,16 +143,18 @@ try {
   const warn = await page.evaluate(() => document.querySelector("[data-lf-consent-warn]")?.innerText || "");
   t.ck("a consent missing the usual words says which", /Reply STOP/.test(warn) && /condition of purchase/.test(warn), warn);
   t.ck("and offers the standard words back", !!(await page.$("[data-lf-consent-reset]")));
-  await click(page, '[data-lf-tab="code"]');
-  await wait(200);
-  const code2 = await page.evaluate(() => document.querySelector("[data-lead-form-code]")?.innerText || "");
-  t.ck("the line above the form reaches the code", /Free roof checks for Tacoma homeowners\./.test(code2));
-  t.ck("and so does the consent", /You can text and call me about my roof\./.test(code2));
+  const fp = await frame(page);
+  const prevWords = fp ? await fp.evaluate(() => ({ intro: document.querySelector("#subsub-lead .ss-intro")?.innerText,
+    consent: document.querySelector("#subsub-lead .ss-consent")?.innerText })) : {};
+  t.ck("the line above the form reaches the preview", prevWords.intro === "Free roof checks for Tacoma homeowners.", JSON.stringify(prevWords));
+  t.ck("and so does the consent", prevWords.consent === "You can text and call me about my roof.", JSON.stringify(prevWords));
   await click(page, "[data-lf-save]");
   await wait(300);
   t.ck("Save sends both", saves.length === 1 && saves[0].intro === "Free roof checks for Tacoma homeowners." && saves[0].consent === "You can text and call me about my roof.", JSON.stringify(saves));
   const after = await page.evaluate(() => ({ label: document.querySelector("[data-lf-save]")?.innerText, disabled: !!document.querySelector("[data-lf-save]")?.disabled }));
   t.ck("and then reads Saved", after.label === "Saved" && after.disabled, JSON.stringify(after));
+  const live = await page.evaluate(() => (document.querySelector(".lf-saved")?.innerText || "") + " | " + (document.querySelector("[data-lf-live]")?.innerText || ""));
+  t.ck("and says the website updates by itself", /within five minutes/.test(live) && /by itself/.test(live), live);
   await click(page, "[data-lf-consent-reset]");
   await wait(200);
   const back = await page.evaluate(() => document.querySelector("[data-lf-consent]")?.value || "");
@@ -166,10 +170,14 @@ try {
     t.ck("in a real font, not the default serif", /Inter|system-ui|sans-serif/.test(font) && !/^"?Times/.test(font), font);
     const intro = await f.evaluate(() => document.querySelector("#subsub-lead .ss-intro")?.innerText || "");
     t.ck("with the line above the form", intro === "Free roof checks for Tacoma homeowners.", intro);
+    const qs = await f.evaluate(() => [...document.querySelectorAll("#subsub-lead .ss-label, #subsub-lead .ss-f > span")].map((x) => x.innerText.replace(/\s+/g, " ").trim()));
+    t.ck("it asks only what a lead needs, once each", JSON.stringify(qs) === JSON.stringify(["What work do you need? *", "Anything we should know? Optional",
+      "First name *", "Last name", "Mobile phone", "Email", "Street address of the project", "ZIP *"]), JSON.stringify(qs));
+    t.ck("with no second 'what do you need' line over it", !(await f.$("#subsub-lead .ss-lede")));
     await f.evaluate(() => document.querySelector("#subsub-lead .ss-next").click());
     await wait(100);
     const msg1 = await f.evaluate(() => document.querySelector("#subsub-lead .ss-msg")?.innerText || "");
-    t.ck("Continue with nothing picked says what is missing", /Pick what you need/.test(msg1), msg1);
+    t.ck("Continue with nothing picked says what is missing", /Pick the work you need/.test(msg1), msg1);
     await f.evaluate(() => { const b = document.querySelector('#subsub-lead input[value="roofing"]'); b.checked = true; b.dispatchEvent(new Event("change", { bubbles: true })); });
     await f.evaluate(() => document.querySelector("#subsub-lead .ss-next").click());
     await wait(100);
@@ -177,6 +185,11 @@ try {
       const set = (n, v) => { const el = document.querySelector(`#subsub-lead [name="${n}"]`); el.value = v; };
       set("firstName", "Ana"); set("phone", "2535550111");
     });
+    await f.evaluate(() => document.querySelector("#subsub-lead .ss-go").click());
+    await wait(100);
+    const noZip = await f.evaluate(() => document.querySelector("#subsub-lead .ss-msg")?.innerText || "");
+    t.ck("sending with no ZIP asks for the project's ZIP", /5-digit ZIP/.test(noZip), noZip);
+    await f.evaluate(() => { document.querySelector('#subsub-lead [name="zip"]').value = "98406"; });
     await f.evaluate(() => document.querySelector("#subsub-lead .ss-go").click());
     for (let n = 0; n < 20; n++) { await wait(100); if (await f.evaluate(() => !document.querySelector("#subsub-lead .ss-done").hidden)) break; }
     const done = await f.evaluate(() => ({ shown: !document.querySelector("#subsub-lead .ss-done").hidden,

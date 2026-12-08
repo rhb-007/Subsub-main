@@ -68,11 +68,12 @@ try {
   t.ck("no name says so on the step", /name/i.test(await page.evaluate(() => document.querySelector("#subsub-lead .ss-msg").innerText)), "");
   await page.type('#subsub-lead [name=firstName]', "Ana");
   await page.type('#subsub-lead [name=phone]', "2535550142");
+  await page.type('#subsub-lead [name=zip]', "98406");
   await page.click("#subsub-lead [name=consent]");
   await page.click("#subsub-lead .ss-go"); await wait(800);
   const p = posts[posts.length - 1];
   t.ck("it posts to the lead route", /\/api\/public\/lead\/outerhome$/.test(p?.url || ""), p?.url);
-  t.ck("with the service, the name and the consent", p?.body.services?.length === 1 && p.body.firstName === "Ana" && p.body.consent === true,
+  t.ck("with the service, the name and the consent", p?.body.services?.length === 1 && p.body.firstName === "Ana" && p.body.consent === true && p.body.zip === "98406",
     JSON.stringify(p?.body));
   const done = await page.evaluate(() => ({ form: document.querySelector("#subsub-lead .ss-form").hidden,
     done: !document.querySelector("#subsub-lead .ss-done").hidden, text: document.querySelector("#subsub-lead .ss-done").innerText }));
