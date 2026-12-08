@@ -444,10 +444,13 @@ console.log("\n-- on a phone --");
         beforeInts: !!sec && !!document.querySelector("#integrations") &&
           sec.getBoundingClientRect().top < document.querySelector("#integrations").getBoundingClientRect().top,
         tops: tops.size,
+        radius: Math.max(0, ...[...document.querySelectorAll("#crm .crm-feat, #crm .crm-flow li:not(.arrow)")]
+          .map((e) => parseFloat(getComputedStyle(e).borderTopLeftRadius) || 0)),
       };
     });
     t.ck(`at ${width}px the CRM section is on the home page with six cards`, r.has && r.cards === 6, JSON.stringify(r));
     t.ck(`at ${width}px the CRM cards sit ${cols} to a row, inside the page`, r.perRow === cols && r.inside && r.over <= 1, JSON.stringify(r));
+    t.ck(`at ${width}px the CRM cards and stages are square (3px or less), like the rest of the site`, r.radius <= 3, String(r.radius));
     if (width === 1200) {
       t.ck("the CRM CTA opens the CRM answer on pricing", r.cta === "pricing.html#crm", r.cta);
       t.ck("the CRM section comes before Integrations (connect yours instead)", r.beforeInts);

@@ -18578,6 +18578,10 @@ refactor.
   the generators take it from the chrome source, so a rebuild keeps it.
   `test:sitetools` measures the cards at 1200, 820 and 390px; dropping the phone
   rule fails one.
+  **The cards and stage chips are square (3px)**, like the rest of the skin;
+  they were written at 14px and pills, and `#crm` is not in the skin's
+  squared list, so the radius is set on the page. `test:sitetools` reads the
+  computed radius; putting the pills back fails three.
 
 ## Working here
 
