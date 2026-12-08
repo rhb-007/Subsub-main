@@ -9,7 +9,7 @@
 //   node --no-warnings scripts/lead-form-ui-test.mjs
 
 import { createServer } from "node:http";
-import { leadFormHtml, applyFormHtml } from "../shared/embed.js";
+import { leadFormHtml, applyFormHtml, leadFormLoaderJs } from "../shared/embed.js";
 import { launch, tally, wait } from "./lib/stub-stack.mjs";
 
 const t = tally();
@@ -80,6 +80,28 @@ try {
   t.ck("the form is replaced by the confirmation", done.form && done.done, JSON.stringify(done));
   t.ck("signed by the account's team", /The Outerhome team/.test(done.text), done.text);
   t.ck("no crash", crashes.length === 0, JSON.stringify(crashes));
+
+  // The pasted loader on a site built with React or similar: the box is drawn
+  // after the script runs, and drawn again on every page change. Looking for
+  // it once, when the script loads, leaves the page blank.
+  const late = await browser.newPage();
+  const lateErrs = [];
+  late.on("pageerror", (e) => lateErrs.push(e.message));
+  const loader = leadFormLoaderJs({ subdomain: "outerhome", accountName: "Outerhome", services: ["roofing", "siding"] });
+  await late.setContent(`<html><body><div id="app"></div><script>${loader.replace(/<\/script/gi, "<\\/script")}</script></body></html>`);
+  const chips = () => late.evaluate(() => document.querySelectorAll("#subsub-lead .ss-chip").length);
+  await late.evaluate(() => setTimeout(() => { document.getElementById("app").innerHTML = '<div id="subsub-lead"></div>'; }, 200));
+  await wait(500);
+  t.ck("the loader fills a box drawn after it ran", (await chips()) === 2, String(await chips()));
+  await late.evaluate(() => { document.getElementById("app").innerHTML = "<p>another page</p>"; });
+  await wait(50);
+  await late.evaluate(() => { document.getElementById("app").innerHTML = '<div id="subsub-lead"></div>'; });
+  await wait(300);
+  t.ck("and fills it again when the page is redrawn", (await chips()) === 2, String(await chips()));
+  t.ck("with one stylesheet, however many times", (await late.evaluate(() => document.querySelectorAll("#subsub-lead-style").length)) === 1, "");
+  await late.evaluate(() => document.querySelector("#subsub-lead .ss-chip")?.click());
+  t.ck("and the redrawn form works", (await late.evaluate(() => document.querySelectorAll("#subsub-lead .ss-chip.on").length)) === 1, "");
+  t.ck("no crash in the loader", lateErrs.length === 0, JSON.stringify(lateErrs));
 } finally {
   await browser.close(); api.close(); host.close();
 }

@@ -741,20 +741,37 @@ export function leadFormLoaderJs(opts = {}) {
   if (!p) return "";
   const safe = (x) => JSON.stringify(String(x)).replace(/</g, "\\u003c")
     .replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+  // The box it fills may not exist yet when this runs: a site built with
+  // React or another framework draws its page after scripts load, and
+  // redraws it on every page change. So it builds into the box whenever one
+  // appears, and again if the page is redrawn, rather than looking once.
   return `/* SubSub estimate request form. Built from your SubSub settings each time it loads. */
 (function () {
   if (window.__subsubLeadForm) return;
-  var mount = document.getElementById("subsub-lead");
-  if (!mount) return;
   window.__subsubLeadForm = true;
-  var box = document.createElement("div");
-  box.innerHTML = ${safe(p.markup)};
-  var root = box.firstElementChild;
-  var st = document.createElement("style");
-  st.textContent = ${safe(p.css)};
-  mount.parentNode.replaceChild(root, mount);
-  root.parentNode.insertBefore(st, root);
-  ${p.js.trim()}
+  var MARKUP = ${safe(p.markup)};
+  var CSS = ${safe(p.css)};
+  function build(mount) {
+    var box = document.createElement("div");
+    box.innerHTML = MARKUP;
+    var root = box.firstElementChild;
+    root.setAttribute("data-ss-built", "1");
+    if (!document.getElementById("subsub-lead-style")) {
+      var st = document.createElement("style");
+      st.id = "subsub-lead-style";
+      st.textContent = CSS;
+      (document.head || document.documentElement).appendChild(st);
+    }
+    mount.parentNode.replaceChild(root, mount);
+    ${p.js.trim()}
+  }
+  function scan() {
+    var m = document.getElementById("subsub-lead");
+    if (m && !m.getAttribute("data-ss-built") && m.parentNode) build(m);
+  }
+  scan();
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", scan);
+  if (window.MutationObserver) new MutationObserver(scan).observe(document.documentElement, { childList: true, subtree: true });
 })();
 `;
 }

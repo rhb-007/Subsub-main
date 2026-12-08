@@ -18652,7 +18652,13 @@ refactor.
     `#subsub-lead` box and a script from `GET /api/public/lead-form/<sub>.js`,
     which builds the form from what is saved NOW (`leadFormLoaderJs`: trades,
     words, and the account's colors on Scale). So Save is the change, and every
-    website it is on shows it within the five-minute cache. The markup and CSS
+    website it is on shows it within the five-minute cache. **It waits for its box**: a site
+    built with React or a similar builder draws its page after scripts run and
+    redraws it on every page change, so the loader watches the page
+    (`MutationObserver`) and fills `#subsub-lead` whenever an empty one
+    appears, with one stylesheet. Looking once, when the script loaded, left
+    those sites blank (reported from outerhome.co); `test:leadformui` covers a
+    late box and a redraw, and looking once fails four checks. The markup and CSS
     travel as JSON with `<` escaped, and the form's script runs once even if
     the snippet is pasted twice. An unknown account, or a kind that does not
     sell to homeowners, gets a script that draws nothing rather than an error
