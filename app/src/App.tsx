@@ -28399,8 +28399,8 @@ function PinMap({ pins, renderCard, pinLabel, pinTone, legend = null, emptyText,
         if (src) src.setData(data);
         else {
           map.addSource("market-area", { type: "geojson", data });
-          map.addLayer({ id: "market-area-fill", type: "fill", source: "market-area", paint: { "fill-color": "#1f7a4f", "fill-opacity": 0.08 } });
-          map.addLayer({ id: "market-area-line", type: "line", source: "market-area", paint: { "line-color": "#1f7a4f", "line-width": 2, "line-dasharray": [2, 1.5] } });
+          map.addLayer({ id: "market-area-fill", type: "fill", source: "market-area", paint: { "fill-color": "#1c7862", "fill-opacity": 0.08 } });
+          map.addLayer({ id: "market-area-line", type: "line", source: "market-area", paint: { "line-color": "#1c7862", "line-width": 2, "line-dasharray": [2, 1.5] } });
         }
       } catch { /* a style that cannot take a layer draws the pins alone */ }
     };
@@ -55929,7 +55929,7 @@ span.insp-cl-check{cursor:default}
 .wo-acc{border-radius:12px;scroll-margin-top:16px}
 .wo-acc .acc-title{display:none}
 .wo-acc.rung{animation:woAccRing 1.6s ease-out}
-@keyframes woAccRing{0%{box-shadow:0 0 0 0 rgba(31,122,77,.55)}30%{box-shadow:0 0 0 6px rgba(31,122,77,.35)}100%{box-shadow:0 0 0 0 rgba(31,122,77,0)}}
+@keyframes woAccRing{0%{box-shadow:0 0 0 0 rgba(28,120,98,.55)}30%{box-shadow:0 0 0 6px rgba(28,120,98,.35)}100%{box-shadow:0 0 0 0 rgba(28,120,98,0)}}
 .acc-panel{margin:10px 0;padding:12px 14px;border:1.5px solid var(--line);border-radius:12px;
   background:var(--card,#fff);font-size:13.5px;line-height:1.45;color:var(--ink)}
 .acc-title{display:flex;align-items:center;gap:6px;margin:0 0 6px;font-size:13px;
@@ -56420,11 +56420,11 @@ span.insp-cl-check{cursor:default}
    narrow box, because a card off the edge of a phone cannot be read. */
 /* One map per market: a row of market tabs over the map. It never wraps: on a
    phone it scrolls sideways inside itself, so the map stays where it is. */
-.doc-verified-note{display:flex;align-items:flex-start;gap:10px;padding:12px 14px;margin:0 0 18px;border:1px solid #1f7a4f;background:#e8f3ed;color:#145c3a;border-radius:3px}
+.doc-verified-note{display:flex;align-items:flex-start;gap:10px;padding:12px 14px;margin:0 0 18px;border:1px solid #1c7862;background:#e7f3f0;color:#125948;border-radius:3px}
 .doc-verified-note>div{flex:1;display:flex;flex-direction:column;gap:2px}
 .doc-verified-note b{font-size:15px}
 .doc-verified-note span{font-size:13.5px;color:var(--ink)}
-.doc-verified-note .link-btn{color:#145c3a}
+.doc-verified-note .link-btn{color:#125948}
 .map-markets{display:flex;gap:6px;overflow-x:auto;margin:0 0 12px;padding-bottom:2px;scrollbar-width:thin}
 .map-markets button{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 14px;border:1px solid var(--line);border-radius:3px;background:var(--card);color:var(--ink);font:inherit;font-size:14px;font-weight:600;white-space:nowrap;cursor:pointer}
 .map-markets button.on{background:var(--ink);border-color:var(--ink);color:#fff}
@@ -56943,8 +56943,8 @@ button.mc-title:hover{text-decoration:underline}
    as every other chip. It is solid green with a tick; the other closures
    (cancelled, closed with no work done, withdrawn) are quiet gray, because
    they are not an achievement and must not read as one. */
-.job-phase.jp-completed{display:inline-flex;align-items:center;gap:4px;background:#1f7a4f;color:#fff;
-  box-shadow:0 0 0 1px #1f7a4f}
+.job-phase.jp-completed{display:inline-flex;align-items:center;gap:4px;background:#1c7862;color:#fff;
+  box-shadow:0 0 0 1px #1c7862}
 .job-phase.jp-cancelled,.job-phase.jp-no_work,.job-phase.jp-withdrawn,.job-phase.jp-declined{background:#ecebe8;color:#6b675f}
 /* The role control in the console's Team panel, and the warning above it when
    nobody on the account can administer it. */
@@ -57065,7 +57065,7 @@ a.meas-dl{text-decoration:none}
 .caller-money-kpis dt{font-size:12px;font-weight:600;color:var(--ink-soft)}
 .caller-money-kpis dd{margin:0;font-size:24px;font-weight:800;font-variant-numeric:tabular-nums}
 .brand-ws{margin-left:14px;align-self:center;flex:none;font-size:10.5px;font-weight:700;letter-spacing:.06em;
-  text-transform:uppercase;color:var(--brand-ink,var(--brand));background:var(--brand-soft,rgba(31,122,77,.1));
+  text-transform:uppercase;color:var(--brand-ink,var(--brand));background:var(--brand-soft,rgba(28,120,98,.1));
   border-radius:999px;padding:2px 8px;white-space:nowrap}
 .brand-name{font-size:17px;font-weight:700;letter-spacing:-.02em;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -61117,7 +61117,7 @@ button.job-insp:hover{border-color:#2f5577}
 .seq-bld-chan span{display:flex;flex-direction:column;flex:1;min-width:0}
 .seq-bld-chan small{color:var(--ink-soft);font-size:12px}
 .seq-bld-grip-i{color:var(--ink-soft);flex:none}
-.ch-email{--ch:#1f7a4f;--ch-bg:#e8f3ed}
+.ch-email{--ch:#1c7862;--ch-bg:#e7f3f0}
 .ch-text{--ch:#2f6fa8;--ch-bg:#e8f0f8}
 .ch-mail{--ch:#a8691f;--ch-bg:#f8efe3}
 .seq-bld-canvas{position:relative;display:flex;flex-direction:column;align-items:stretch;padding:14px;border:1px dashed var(--line);border-radius:10px;background:var(--paper);min-height:220px}
@@ -61142,7 +61142,7 @@ button.job-insp:hover{border-color:#2f5577}
 .seq-bld-acts button{display:flex;align-items:center;justify-content:center;width:32px;height:28px;border:0;background:none;color:var(--ink-soft);cursor:pointer;border-radius:4px;padding:0}
 .seq-bld-acts button:hover:not(:disabled){background:var(--paper);color:var(--ink)}
 .seq-bld-acts button:disabled{opacity:.3;cursor:not-allowed}
-.seq-bld-mark{position:absolute;left:10px;right:10px;height:4px;margin-top:-2px;border-radius:2px;background:var(--brand);box-shadow:0 0 0 3px rgba(31,122,79,.18);pointer-events:none}
+.seq-bld-mark{position:absolute;left:10px;right:10px;height:4px;margin-top:-2px;border-radius:2px;background:var(--brand);box-shadow:0 0 0 3px rgba(28,120,98,.18);pointer-events:none}
 .seq-bld-ghost{position:fixed;z-index:9999;transform:translate(-50%,-120%);display:flex;align-items:center;gap:6px;padding:7px 12px;border-radius:8px;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--ch);box-shadow:0 6px 18px rgba(0,0,0,.18);font-size:14px;font-weight:600;color:var(--ink);pointer-events:none}
 @media (max-width:720px){
   .seq-bld{grid-template-columns:minmax(0,1fr)}
@@ -61272,7 +61272,7 @@ const SKIN_CSS = `
    order and adds no specificity; the dark twins are generated from it like
    the rest. Status colors (green, amber, red) keep their meaning. ===== */
 :root{--ink:#0f1720;--ink-soft:#526070;--paper:#e6e9ec;--card:#f6f8f9;--line:#cfd6dd;
-  --brand:#1f7a4f;--brand-dk:#145c3a;--shadow:none;--ui:'Inter Tight','Inter',system-ui,sans-serif;
+  --brand:#1c7862;--brand-dk:#125948;--shadow:none;--ui:'Inter Tight','Inter',system-ui,sans-serif;
   --mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,monospace}
 .ss-root{font-family:var(--ui);letter-spacing:-.005em}
 .ss-header{background:var(--card);border-bottom:1px solid var(--ink);padding:12px 24px}
@@ -61368,11 +61368,11 @@ const SKIN_CSS = `
 .fbar .fbar-sel select{max-width:none;width:100%}
 `;
 const DARK_TOKENS = `:root[data-theme="dark"]{color-scheme:dark;--paper:#0b1118;--card:#131b24;
-  --ink:#e8edf2;--ink-soft:#93a1b0;--line:#26313d;--brand:#4fae80;--brand-dk:#6cc095;
+  --ink:#e8edf2;--ink-soft:#93a1b0;--line:#26313d;--brand:#4fb09a;--brand-dk:#6cc0aa;
   --amber-ink:#e0a64a;--shadow:0 1px 2px rgba(0,0,0,.4)}
 :root[data-theme="dark"] img{color-scheme:light}
 :root[data-theme="dark"] .header-top .brand-logo img{filter:brightness(0) invert(1)}
-:root[data-theme="dark"] .job-phase.jp-completed{background:#4fae80;color:#0f1a14;box-shadow:0 0 0 1px #4fae80}
+:root[data-theme="dark"] .job-phase.jp-completed{background:#4fb09a;color:#0f1a14;box-shadow:0 0 0 1px #4fb09a}
 `;
 // SQUARE CORNERS, in one pass rather than a rule per component: every radius
 // up to 16px comes down to 3px. Circles and pills are written as 50%, 999px

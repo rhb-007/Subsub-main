@@ -21,10 +21,10 @@
   --bone:#e6e9ec;          /* the light alternate band */
   --rule:#cfd6dd;
   --muted:#526070;
-  --gold:#1f7a4f;          /* the accent: buttons, bullets, focus */
-  --gold-dk:#145c3a;
-  --gold-ink:#1f7a4f;
-  --accent-on-dark:#5fd39a;
+  --gold:#1c7862;          /* the accent: buttons, bullets, focus */
+  --gold-dk:#125948;
+  --gold-ink:#1c7862;
+  --accent-on-dark:#59cfb3;
   --r:3px;
   --ui:'Inter Tight','Inter',system-ui,sans-serif;
   --mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,monospace;

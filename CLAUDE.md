@@ -18273,6 +18273,13 @@ refactor.
   (`#0b1118` page, `#131b24` card). The colors live in three places that must be
   changed together: `SKIN_CSS`'s `:root`, `DARK_TOKENS` and `.pf-top` in
   `App.tsx`, and the token block at the top of `site-skin.css`.
+  **The green was then nudged toward teal, at the owner's word:** `#1c7862`
+  (hover `#125948`, light on dark `#59cfb3`, tint `#e7f3f0`, dark mode
+  `#4fb09a`), so it sits closer to the slate. White on it is about 5.4:1. It
+  was replaced as literals in `site-skin.css`, `index.html` and `App.tsx`
+  (the map outline, the CRM band, the verified note and the rest), not only
+  in the token blocks. The logo mark is still gold; alternatives were shown
+  and none picked yet.
 
 - **THE SIGN-IN CARDS ARE SQUARE, AND THE LICENSING REFERENCE IS SITE WIDTH,
   A TO Z, WITH A PAGE FOR EVERY TRADE.** Reported with SubSub's and
@@ -18331,7 +18338,7 @@ refactor.
     ink on it. On the green accent that ink read at about 3:1, which is what the
     pricing page's "2 months free" badge looked like on a phone. `site-skin.css`
     sets white on `.cy-save`, `.soon-tag`, `.tl-btn-gold` and `.lic-sub-cta
-    .btn` (about 5.3:1 on `#1f7a4f`), and `test:siteskin` pins each.
+    .btn` (about 5.3:1 on `#1f7a4f`, 5.4:1 on today's teal `#1c7862`), and `test:siteskin` pins each.
   - **A bond has a start date, and its term is "Expires on" or "Ongoing".** Many
     bonds are continuous: they run until the surety cancels them. Ongoing stores
     no expiration, which `docs.js` already reads as "does not expire" (green,
