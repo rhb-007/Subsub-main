@@ -89,6 +89,14 @@ try {
   const k = await page.evaluate(() => ({ avg: document.querySelector("[data-rv-avg]")?.innerText || "", inv: document.querySelector("[data-rv-invites]")?.innerText || "",
     un: document.querySelector("[data-rv-unanswered]")?.innerText || "" }));
   t.ck("the numbers are drawn", /5\.0/.test(k.avg) && /2\s*Invitations sent · 1 clicked \(50%\)/.test(k.inv.replace(/\n/g, " ")) && /^1/.test(k.un), JSON.stringify(k));
+  // The sites are set up in My account -> Integrations now; Reviews keeps a
+  // summary and the way there.
+  const sum = await page.evaluate(() => [...document.querySelectorAll("[data-review-site]")].map((r) => ({ id: r.dataset.reviewSite, t: r.innerText })));
+  t.ck("Reviews summarizes the four sites", sum.length === 4 && /No link yet/.test(sum.find((x) => x.id === "thumbtack")?.t || ""), JSON.stringify(sum));
+  t.ck("and does not edit them here", !(await page.$("[data-review-links]")));
+  t.ck("Set up in Integrations is offered", await click(page, "[data-review-sites-go]"));
+  for (let n = 0; n < 20; n++) { await wait(200); if (await page.$("[data-review-links]")) break; }
+  t.ck("which opens Integrations with the review sites", !!(await page.$("[data-review-links]")) && /Review sites/i.test(await page.evaluate(() => document.querySelector("[data-review-links]")?.innerText || "")));
   const links = await page.evaluate(() => [...document.querySelectorAll("[data-review-link]")].map((r) => ({ id: r.dataset.reviewLink, t: r.innerText })));
   t.ck("four sites, each saying its API connection is coming", links.length === 4 && links.every((l) => /Coming soon/.test(l.t)), JSON.stringify(links.map((l) => l.id)));
   t.ck("no switch offers a connection that does nothing", await page.evaluate(() => !document.querySelector("[data-review-links] input[type=checkbox]")));
@@ -96,6 +104,10 @@ try {
   await setVal(page, "[data-review-link-input=thumbtack]", "https://www.thumbtack.com/wa/tacoma/roofing/outerhome");
   await click(page, "[data-review-links-save]"); await wait(400);
   t.ck("a link is saved", posts.links.at(-1)?.links?.thumbtack?.includes("thumbtack.com"), JSON.stringify(posts.links));
+  await click(page, "[data-ws='crm']"); await wait(400);
+  await click(page, "[data-crm-nav='reviews']");
+  for (let n = 0; n < 20; n++) { await wait(200); if (await page.$("[data-crm-reviews]")) break; }
+  t.ck("back on Reviews the summary shows the new link", /Link added/.test(await page.evaluate(() => document.querySelector("[data-review-site=thumbtack]")?.innerText || "")));
 
   await click(page, "[data-record-review]"); await wait(300);
   await setVal(page, "[data-review-author]", "Dana R.");
@@ -117,7 +129,8 @@ try {
   await click(page, "[data-review-ask-email]"); await wait(400);
   t.ck("with no review site it says so", /Add at least one review link/.test(await page.evaluate(() => document.querySelector("[data-review-ask-note]")?.innerText || "")));
   t.ck("and offers Add review links", await click(page, "[data-review-ask-add-links]")); await wait(500);
-  t.ck("which closes the lead and opens CRM -> Reviews with the links", !(await page.$("[data-lead-review-ask]")) && !!(await page.$("[data-review-links]")));
+  for (let n = 0; n < 20; n++) { await wait(200); if (await page.$("[data-review-links]")) break; }
+  t.ck("which closes the lead and opens Integrations with the links", !(await page.$("[data-lead-review-ask]")) && !!(await page.$("[data-review-links]")));
   t.ck("the screen did not crash", crashes.length === 0, JSON.stringify(crashes));
 
   const pub = await browser.newPage();

@@ -18430,6 +18430,14 @@ refactor.
     reply marked posted is never overwritten by a new draft.**
   `test:reviews` (36) and `test:reviewsui` (15). Putting Yelp back in the
   invitation fails three; dropping the posted guard fails one. **Paste 118.**
+  **The review sites are set up in My account -> Integrations**, beside every
+  other system connected to SubSub, because that is where somebody looks for
+  "connect Google". Reported as very hard to find on CRM -> Reviews. It is the
+  same `ReviewLinksPanel`, loading the same `/api/reviews` (Scale; a Basic
+  account gets a Scale note). Reviews keeps a summary of which sites have a
+  link, with *Set up in Integrations* for an admin and *An admin adds these*
+  for a pm. A lead's *Add review links* goes straight there for an admin.
+  `test:reviewsui` (24); putting the editor back on Reviews fails five.
   **Still open:** reading reviews from and posting replies to each platform,
   once each grants SubSub partner access; Birdeye's own review campaigns.
 

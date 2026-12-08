@@ -26773,6 +26773,7 @@ function AccountView({ crmOn = true, me, users, subs, jobs, brand, plan, role, c
         <>
           <IntegrationSwitches />
           {takesAppointments(accountKind) && <EmailConnectPanel accountName={brand?.name} />}
+          {takesAppointments(accountKind) && <ReviewSitesPanel onScale={crmOn} />}
           {/* The key an account's CRM authenticates with.
               On Integrations, under the switches, because every one of these
               runs on the account's own credentials: the switch says whether
@@ -35203,7 +35204,7 @@ function ReviewCard({ review, links, aiDrafts, onChange, onRemove }) {
   );
 }
 
-function ReviewLinksPanel({ platforms, links, legacyUrl, onSaved }) {
+function ReviewLinksPanel({ platforms, links, legacyUrl, onSaved, inAccount = false }) {
   const [f, setF] = useState(() => Object.fromEntries(platforms.map((p) => [p.id, links[p.id] || ""])));
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState(null);
@@ -35215,9 +35216,9 @@ function ReviewLinksPanel({ platforms, links, legacyUrl, onSaved }) {
     finally { setBusy(false); }
   };
   return (
-    <section className="crm-card rv-links" data-review-links>
-      <h3>Where your reviews live</h3>
-      <p className="panel-note">Invitations offer every site below that has a link, to every customer, with no rating asked first. Yelp is never in an invitation.</p>
+    <section className={inAccount ? "portal-panel settings-panel rv-links" : "crm-card rv-links"} data-review-links>
+      {inAccount ? <h4>Review sites</h4> : <h3>Where your reviews live</h3>}
+      <p className="panel-note">{inAccount ? "Where customers are sent to review you. You read, record and reply to them in CRM → Reviews. " : ""}Invitations offer every site below that has a link, to every customer, with no rating asked first. Yelp is never in an invitation.</p>
       <ul className="rv-link-list">
         {platforms.map((p) => (
           <li key={p.id} className="rv-link-row" data-review-link={p.id}>
@@ -35232,13 +35233,64 @@ function ReviewLinksPanel({ platforms, links, legacyUrl, onSaved }) {
           </li>
         ))}
       </ul>
-      {legacyUrl && <p className="fld-note">Your older review link from Setup → Reviews ({legacyUrl}) is offered too until it matches one of these.</p>}
+      {legacyUrl && <p className="fld-note">Your older review link from CRM → Setup → Reviews ({legacyUrl}) is offered too until it matches one of these.</p>}
       <div className="panel-actions">
         {note ? <span className={note.ok ? "zipfill-ok" : "form-err"} role={note.ok ? "status" : "alert"}>{note.text}</span> : <span />}
         <button className="btn-solid" data-review-links-save disabled={busy || !dirty} onClick={save}>{busy ? "Saving…" : "Save links"}</button>
       </div>
     </section>
   );
+}
+
+// The review sites are set up in My account -> Integrations, beside every
+// other system connected to SubSub, because that is where somebody looks for
+// "how do I connect Google". Reviews keeps a summary of which are set, and the
+// way there for an admin; a project manager is told who sets them.
+function ReviewSitesSummary({ platforms, links }) {
+  const nav = React.useContext(AppNav);
+  return (
+    <section className="crm-card rv-sites" data-review-sites>
+      <div className="rv-list-top">
+        <h3>Review sites</h3>
+        {nav?.goAccount
+          ? <button className="btn-ghost" data-review-sites-go onClick={() => nav.goAccount("integrations")}><Link2 size={14} /> Set up in Integrations</button>
+          : null}
+      </div>
+      <ul className="rv-sites-list">
+        {platforms.map((p) => (
+          <li key={p.id} data-review-site={p.id}>
+            <span className={`rv-plat rv-plat-${p.id}`}>{p.label}</span>
+            {links[p.id]
+              ? <span className="tn-chip ok"><Check size={12} /> Link added</span>
+              : <span className="tn-chip">No link yet</span>}
+          </li>
+        ))}
+      </ul>
+      <p className="fld-note">{nav?.goAccount
+        ? "Links and API connections live in My account → Integrations."
+        : "An admin adds these in My account → Integrations."}</p>
+    </section>
+  );
+}
+
+// Integrations' copy: loads the same /api/reviews the Reviews page reads.
+// The route is Scale, so a Basic account is told so instead of a refusal.
+function ReviewSitesPanel({ onScale }) {
+  const [d, setD] = useState(null);
+  const [err, setErr] = useState(null);
+  const load = async () => { try { setD(await api.reviews()); setErr(null); } catch (e) { setErr(e); } };
+  useEffect(() => { if (onScale) load(); }, [onScale]);
+  if (!onScale) return (
+    <section className="portal-panel settings-panel rv-links" data-review-links-basic>
+      <h4>Review sites</h4>
+      <ScaleHint>Google, Thumbtack, Birdeye and Yelp review links come with the SubSub CRM on Scale.</ScaleHint>
+    </section>
+  );
+  if (err) return <p className="form-err" role="alert">{custReviewErrText(err)} <button className="link-btn" onClick={load}>Try again</button></p>;
+  if (!d) return <p className="panel-note">Loading review sites…</p>;
+  if (!Array.isArray(d.platforms)) return null;
+  return <ReviewLinksPanel inAccount platforms={d.platforms} links={d.links || {}} legacyUrl={d.legacyUrl}
+    onSaved={(links) => setD((x) => ({ ...x, links }))} />;
 }
 
 function CrmReviews({ adding = 0 }) {
@@ -35287,8 +35339,7 @@ function CrmReviews({ adding = 0 }) {
           </div>
         </section>
       )}
-      <ReviewLinksPanel platforms={d.platforms} links={d.links || {}} legacyUrl={d.legacyUrl}
-        onSaved={(links) => setD((x) => ({ ...x, links }))} />
+      <ReviewSitesSummary platforms={d.platforms} links={d.links || {}} />
       <section className="crm-card rv-how" data-rv-how>
         <h3>How customers are asked</h3>
         <p className="panel-note">{canInvite
@@ -35329,6 +35380,8 @@ function CrmReviews({ adding = 0 }) {
 // On a lead who bought: ask them for a review, by email (with their yes to
 // email) or as a link the office sends itself.
 function LeadReviewAsk({ lead, onGoReviews = null }) {
+  const nav = React.useContext(AppNav);
+  const goLinks = nav?.goAccount ? () => nav.goAccount("integrations") : onGoReviews;
   const [busy, setBusy] = useState("");
   const [note, setNote] = useState(null);
   const ask = async (channel) => {
@@ -35351,10 +35404,10 @@ function LeadReviewAsk({ lead, onGoReviews = null }) {
         <button className="btn-ghost" data-review-ask-link disabled={!!busy} onClick={() => ask("link")}><Copy size={14} /> {busy === "link" ? "Making…" : "Copy a link to text"}</button>
       </div>
       {note && <p className={note.ok ? "zipfill-ok" : "form-err"} role={note.ok ? "status" : "alert"} data-review-ask-note>{note.text}</p>}
-      {/* No review site is the account's to add, on CRM -> Reviews, so the
-          refusal carries the way there rather than naming it. */}
-      {note?.noSites && onGoReviews && (
-        <button className="btn-ghost" data-review-ask-add-links onClick={onGoReviews}><Star size={14} /> Add review links</button>
+      {/* No review site is the account's to add, in My account ->
+          Integrations, so the refusal carries the way there. */}
+      {note?.noSites && goLinks && (
+        <button className="btn-ghost" data-review-ask-add-links onClick={goLinks}><Star size={14} /> Add review links</button>
       )}
     </section>
   );
@@ -60804,6 +60857,8 @@ button.job-insp:hover{border-color:#2f5577}
 .rv-kpi-stars,.rv-stars{color:#e0a100;letter-spacing:1px}
 .rv-up{color:var(--brand)}.rv-down{color:var(--red,#b5442e)}
 .rv-plat{display:inline-flex;align-items:center;font-size:12px;font-weight:700;padding:2px 8px;border-radius:3px;background:var(--paper);border:1px solid var(--line)}
+.rv-sites-list{list-style:none;margin:8px 0 10px;padding:0;display:flex;flex-wrap:wrap;gap:8px 14px}
+.rv-sites-list li{display:flex;align-items:center;gap:8px}
 .rv-by-list{list-style:none;margin:8px 0 12px;padding:0;display:flex;flex-direction:column;gap:8px}
 .rv-by-list li{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .rv-meta{font-size:13px;color:var(--ink-soft)}
