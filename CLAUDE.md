@@ -18589,6 +18589,16 @@ refactor.
   two light sections. `test:sitetools` checks the band is dark with white
   headings and the cards are numbered. **Not looked at in a screenshot**: a
   local server for one was refused in this session.
+  **And the CRM is named where a reader decides, not only in its own section.**
+  The *Your team* card gains a line (on Scale: leads to signed estimates, each a
+  job with one press; sales managers and contact center seats see only the CRM),
+  and its label reads *Admins, project managers and sales*. The general
+  contractors card adds *Selling to homeowners? The built-in CRM wins the job
+  first.* The lifecycle lede says the CRM wins the job before the first stage,
+  and Integrations offers *No CRM yet? The SubSub CRM is built in*. Each links
+  `#crm`. **Not on the property manager, owner, portfolio, subcontractor or
+  handyman cards**: the CRM is for kinds that sell to homeowners, and a
+  subcontractor's free account names no plan.
 
 ## Working here
 

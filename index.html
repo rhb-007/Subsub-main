@@ -626,6 +626,10 @@ body.nav-open{overflow:hidden}
   .side-t{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
   .side-t h3{font-size:21px}
   .side-w{font-size:12.5px;color:var(--muted)}
+  .crm-note a{color:inherit;text-decoration:underline;text-underline-offset:3px}
+  .crm-note .plan-chip{margin-left:4px;vertical-align:2px}
+  .int-own{margin-top:14px;max-width:58ch;font-size:15.5px;color:var(--muted)}
+  .int-own a{color:var(--forest);font-weight:600}
   @media (max-width:1000px){
     .hero-grid{grid-template-columns:1fr;gap:46px}
     .screen-grid{grid-template-columns:1fr;gap:42px}
@@ -722,7 +726,7 @@ body.nav-open{overflow:hidden}
       <div style="max-width:62ch">
         <h2 class="h-lg">The whole relationship, start to finish.</h2>
         <p class="lede">On board, approved, compliant, working, standing behind the work, waivers signed, paid. SubSub handles
-          every stage, so none of it lives in someone's inbox.</p>
+          every stage, so none of it lives in someone's inbox. And before the first stage, <a href="#crm">the SubSub CRM</a> wins the job.</p>
       </div>
 
       <div class="rail" role="tablist" aria-label="Contractor lifecycle">
@@ -894,12 +898,13 @@ body.nav-open{overflow:hidden}
         Here they have their own accounts and keep their own records current.</p>
       <div class="two-up">
         <div class="card">
-          <div class="side-t"><h3>Your team</h3><span class="side-w">Admins and project managers</span></div>
+          <div class="side-t"><h3>Your team</h3><span class="side-w">Admins, project managers and sales</span></div>
           <ul class="ticks" style="margin-top:20px">
             <li><svg width="19" height="19" viewBox="0 0 18 18" fill="none" stroke="#1B4835" stroke-width="2.2"><path d="M3 9.5l4 4 8-9"/></svg><span><b>A dashboard of what needs doing</b> — unassigned trades, documents to verify, lapsing registrations, jobs to close — and search across your whole list.</span></li>
             <li><svg width="19" height="19" viewBox="0 0 18 18" fill="none" stroke="#1B4835" stroke-width="2.2"><path d="M3 9.5l4 4 8-9"/></svg><span><b>Create jobs, issue work orders</b>, assign crews, close out and rate.</span></li>
             <li><svg width="19" height="19" viewBox="0 0 18 18" fill="none" stroke="#1B4835" stroke-width="2.2"><path d="M3 9.5l4 4 8-9"/></svg><span><b>Approve documents and run license checks.</b> Admins handle users, billing and branding.</span></li>
             <li><svg width="19" height="19" viewBox="0 0 18 18" fill="none" stroke="#1B4835" stroke-width="2.2"><path d="M3 9.5l4 4 8-9"/></svg><span><b>Raise callbacks and warranty claims</b>, with coverage shown at a glance.</span></li>
+            <li class="crm-note"><svg width="19" height="19" viewBox="0 0 18 18" fill="none" stroke="#1B4835" stroke-width="2.2"><path d="M3 9.5l4 4 8-9"/></svg><span><b>Sell to homeowners in the <a href="#crm">SubSub CRM</a></b> <span class="soon-tag plan-chip">Scale</span> — leads, booked estimates and estimates signed online, each one a job with one press. Sales managers and contact center seats see only the CRM.</span></li>
           </ul>
         </div>
         <div class="card">
@@ -921,7 +926,7 @@ body.nav-open{overflow:hidden}
       <div class="auds">
         <a class="aud" href="for-general-contractors.html">
           <h3>General contractors</h3>
-          <p>One list for every trade you sub out, with the certificate behind each one actually read — and a signed lien waiver before each payment goes out.</p>
+          <p>One list for every trade you sub out, with the certificate behind each one actually read — and a signed lien waiver before each payment goes out. Selling to homeowners? The built-in CRM wins the job first.</p>
           <span class="more">How SubSub works for GCs</span>
         </a>
         <a class="aud" href="for-property-managers.html">
@@ -1039,6 +1044,7 @@ body.nav-open{overflow:hidden}
         unassigned — which is the queue you open SubSub to clear — and you pick who does
         the work.
       </p>
+      <p class="int-own">No CRM yet? <a href="#crm">The SubSub CRM is built in</a>, so a signed estimate becomes a job with nothing to connect.</p>
       <div class="ints">
         <div class="int">
           <span class="int-tag">Built in</span>

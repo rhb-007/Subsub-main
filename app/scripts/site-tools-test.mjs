@@ -473,6 +473,14 @@ console.log("\n-- on a phone --");
     t.ck("the home page description names the CRM", /CRM/.test(desc) && desc.length <= 160, `${desc.length}: ${desc}`);
     t.ck("the FAQ answers what's in the SubSub CRM", /<summary><h3>What's in the SubSub CRM\?<\/h3><\/summary>/.test(html));
     t.ck("the footer line names the CRM", /built-in CRM for the trades/.test(html));
+    // The CRM is named where a reader decides, not only in its own section:
+    // the team card, the GC audience card, the lifecycle and integrations.
+    const team = (html.match(/<h3>Your team<\/h3>[\s\S]*?<\/ul>/) || [""])[0];
+    t.ck("the Your team card has a CRM line linking the CRM section", /class="crm-note"[\s\S]*href="#crm"/.test(team), team.slice(0, 80));
+    t.ck("the Your team card names sales seats", /Admins, project managers and sales/.test(team));
+    const gc = (html.match(/<h3>General contractors<\/h3>\s*<p>([^<]*)<\/p>/) || [])[1] || "";
+    t.ck("the general contractors card names the CRM", /CRM/.test(gc), gc);
+    t.ck("the lifecycle and integrations point at the CRM section", (html.match(/href="#crm"/g) || []).length >= 3);
   }
 } finally {
   await browser.close();
