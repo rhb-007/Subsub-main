@@ -18615,6 +18615,43 @@ refactor.
   handyman cards**: the CRM is for kinds that sell to homeowners, and a
   subcontractor's free account names no plan.
 
+- **THE WEBSITE FORM'S WORDS ARE THE ACCOUNT'S, COPY WAITS FOR THE CODE TAB,
+  AND THE FORM FITS THE SITE IT IS PASTED ON.** Reported from CRM -> Setup ->
+  Website form: the preview in a different font and size from the sub sign-up
+  form, code nobody could see, Copy pressable without looking, no editable
+  consent or intro, and no confirmation. Migration 120 (`web_form_settings`,
+  `web_consent_texts`).
+  - **The preview frame had no font**, so `font:inherit` fell back to the
+    browser's default serif. It is wrapped in a page using Inter. **The code was
+    light text on a light card**: `.crm-leadform .ecm-code` set the paper
+    background under `.ecm-code`'s light text (1.06:1). It is `.lf-code`, light
+    on slate, about 15:1.
+  - **Three numbered steps**: what homeowners can ask for; the words (above the
+    form, the consent statement, the thanks), saved per account with Save; then
+    preview and copy. **Copy is disabled and gray on the form tab** and says to
+    open The code. The preview has Wide / Phone and Start over.
+  - **Editable consent is recorded by what it said.** The form posts the
+    statement as `consentWords` (old pasted forms used `consentText` as the
+    texts yes/no, so the name is different on purpose). The standard words keep
+    `WEB_CONSENT_VERSION`; anything else is `web-custom-<textHash>`, and the
+    exact words go into `web_consent_texts` under that hash, so what somebody
+    agreed to is on the record. A statement missing STOP, "not a condition of
+    purchase", rates or automated technology is **warned about, never refused**
+    (`consentWarnings`): the words are the account's and a lawyer's call.
+  - **The form fits its container**, not the screen: `container-type`, at most
+    560px, and under 420px of column the rows stack and the button is full
+    width. It inherits the host page's font and text color. Inputs are 16px and
+    44px tall (no iPhone zoom), and the sign-up form got the same sizes so the
+    two still match.
+  - **Sending shows the confirmation** in place of the form: *Request sent,
+    Ana*, the account's thanks, what they asked about and how they will be
+    reached. The preview builds with `preview: true` and sends nothing.
+  - `/api/crm-web-form` is admin or pm and Scale (in `CRM_PATHS`). Without 120
+    the form still works with the standard words and the screen names the file.
+  `test:webformsetupui` (27) and `test:crmselling` (97). Mutations fire on the
+  disabled Copy (2), the code colors (1, reproducing 1.06), the container query
+  (2) and the consent record (1). **Paste 120.**
+
 ## Working here
 
 - The app is `app/` (Vite + React, one large `App.tsx`), the API is

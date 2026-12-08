@@ -46,7 +46,7 @@ import { REVIEW_PLATFORMS, validReviewLinks, validReviewEntry, invitePlatforms, 
 import { centsText } from "../shared/crmsales.js";
 import { validDeal, optOutBlock, unsubscribeLink, UNSUB_TOKEN_RE, validDnc, BUILTIN_TEMPLATES, isBuiltin,
   validTemplate, validSequence, stepDueAt, sequenceStop, fillTemplate, leadVars, webLeadProblem,
-  webConsent, webLeadServices, templateChannel, BUILTIN_SEQUENCES, isStarterSequence,
+  webConsent, webLeadServices, webConsentVersion, WEB_CONSENT_VERSION_OLD, validWebFormSettings, textHash, templateChannel, BUILTIN_SEQUENCES, isStarterSequence,
   starterSequenceId } from "../shared/crmsales.js";
 import { NOTICES, noticeByKey, noticePlaceholders, unknownPlaceholders, renderNotice, noticeVars,
   noticeNeedsLink, NOTICE_SUBJECT_MAX, NOTICE_BODY_MAX } from "../shared/notices.js";
@@ -993,7 +993,7 @@ app.use("/api/*", async (c, next) => {
 // which Where you work uses too; and the integrations' word rules (crm-rules),
 // which are about jobs arriving rather than the CRM. Nothing is deleted on a
 // downgrade: the leads and estimates are there again when the account upgrades.
-const CRM_PATHS = /^\/api\/(appointments|sales-leads|sales-followups|crm-(commissions|inbox|library|sequences|settings|templates|views|weather)|estimate-branding|proposals|reviews|review-links|markets(?!\/(zips-near|zip-towns)(\/|$)))(\/|$)/;
+const CRM_PATHS = /^\/api\/(appointments|sales-leads|sales-followups|crm-(commissions|inbox|library|sequences|settings|templates|views|weather|web-form)|estimate-branding|proposals|reviews|review-links|markets(?!\/(zips-near|zip-towns)(\/|$)))(\/|$)/;
 const crmScaleRequired = (c) => c.json({ error: "scale_required", feature: "crm",
   detail: "The SubSub CRM is part of the Scale plan." }, 403);
 app.use("/api/*", async (c, next) => {
@@ -10693,6 +10693,7 @@ export function missingSchema(err) {
   if (/\b(sales_estimate_extras|estimate_branding|market_mirror|estimate_jobs)\b/i.test(m)) return "114_estimates_mirror";
   if (/\b(review_links|review_invites|review_entries)\b/i.test(m)) return "118_reviews";
   if (/\b(crew_events|crew_event_invites)\b/i.test(m)) return "119_crew_events";
+  if (/\b(web_form_settings|web_consent_texts)\b/i.test(m)) return "120_web_form";
   if (/\b(sales_proposals|lead_claims|crm_settings|lead_meta|crm_views|lead_files|crm_aftercare|crm_commissions)\b/i.test(m)) return "113_crm_plus";
   if (/\blead_followups\b|crm_templates has no column named channel/i.test(m)) return "111_crm_channels";
   if (/\b(sales_deals|lead_opt_outs|lead_unsub_tokens|crm_templates|crm_sequences|crm_enrollments)\b/i.test(m)) return "110_crm_selling";
@@ -29579,6 +29580,18 @@ app.post("/api/public/lead/:subdomain", async (c) => {
   const typed = String(b.message || "").trim().slice(0, 2000);
   const message = [otherWork.length ? `Also asked about: ${otherWork.join(", ")}.` : "", typed].filter(Boolean).join("\n\n");
   const said = webConsent(b);
+  // 120. A form sent with its own consent words is recorded by what it said:
+  // the version is a hash of the exact text, and the text is kept under it.
+  if (said.version !== WEB_CONSENT_VERSION_OLD && typeof b.consentWords === "string" && b.consentWords.trim()) {
+    const words = b.consentWords.replace(/\r\n?/g, "\n").replace(/[ \t]+/g, " ").trim().slice(0, 1500);
+    said.version = webConsentVersion(words, acct.name);
+    if (said.version.startsWith("web-custom-")) {
+      try {
+        await c.env.DB.prepare(`INSERT OR IGNORE INTO web_consent_texts (account_id, hash, text, first_seen) VALUES (?, ?, ?, ?)`)
+          .bind(acct.id, textHash(words), words, new Date().toISOString()).run();
+      } catch (err) { if (!missingSchema(err)) throw err; }
+    }
+  }
   try {
     const existing = await findLead(c.env, acct.id, { phone: v.phone, email: v.email });
     const id = existing || await insertLead(c.env, { accountId: acct.id, v, userId: null });
@@ -30112,6 +30125,47 @@ app.put("/api/crm-settings", requireRole(...OFFICE_ROLES), async (c) => {
     await logActivity(c.env, acct.id, c.get("auth").userId, "crm_settings", "Changed the CRM settings", { keys: Object.keys(chk.value) });
     return c.json(await crmSettingsOf(c.env, acct.id));
   });
+});
+
+// 120. The website form's words: the line above it, the consent statement,
+// the thanks, and which trades it offers. Office only; blank is standard.
+async function webFormSettingsOf(env, accountId) {
+  try {
+    const r = await env.DB.prepare(`SELECT * FROM web_form_settings WHERE account_id = ?`).bind(accountId).first();
+    let services = null;
+    try { const v = JSON.parse(r?.services || "[]"); services = Array.isArray(v) && v.length ? v : null; } catch { services = null; }
+    return { ready: true, intro: r?.intro || null, consent: r?.consent_text || null, thanks: r?.thanks || null,
+      services, updatedAt: r?.updated_at || null };
+  } catch (err) {
+    if (!missingSchema(err)) throw err;
+    return { ready: false, migration: "120_web_form", intro: null, consent: null, thanks: null, services: null };
+  }
+}
+app.get("/api/crm-web-form", requireRole(...OFFICE_ROLES), async (c) => {
+  const { error, acct } = await apptAccount(c);
+  if (error) return error;
+  return c.json(await webFormSettingsOf(c.env, acct.id));
+});
+app.put("/api/crm-web-form", requireRole(...OFFICE_ROLES), async (c) => {
+  const { error, acct } = await apptAccount(c);
+  if (error) return error;
+  const b = await c.req.json().catch(() => ({}));
+  const chk = validWebFormSettings(b);
+  if (!chk.ok) return c.json({ error: chk.error, key: chk.key }, 400);
+  const v = chk.value;
+  const services = (v.services || []).filter((id) => TRADES.some((t) => t.id === id));
+  try {
+    await c.env.DB.prepare(`INSERT INTO web_form_settings (account_id, intro, consent_text, thanks, services, updated_by, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(account_id) DO UPDATE SET intro = excluded.intro, consent_text = excluded.consent_text, thanks = excluded.thanks,
+        services = excluded.services, updated_by = excluded.updated_by, updated_at = excluded.updated_at`)
+      .bind(acct.id, v.intro, v.consent, v.thanks, JSON.stringify(services), c.get("auth").userId, new Date().toISOString()).run();
+  } catch (err) {
+    if (missingSchema(err)) return c.json({ error: "migration_needed", migration: "120_web_form" }, 503);
+    throw err;
+  }
+  await logActivity(c.env, acct.id, c.get("auth").userId, "crm_web_form", "Changed the website form", { consentCustom: !!v.consent });
+  return c.json(await webFormSettingsOf(c.env, acct.id));
 });
 
 // Tags and custom values for every lead on the account. null without 113.

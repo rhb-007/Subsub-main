@@ -18,7 +18,7 @@
 // lines of HTML into an email nobody can copy from cleanly on a phone.
 
 import { TRADES } from "./trades.js";
-import { webConsentText } from "./crmsales.js";
+import { webConsentText, WEB_INTRO_DEFAULT, WEB_THANKS_DEFAULT } from "./crmsales.js";
 
 export const API_ORIGIN = "https://api.subsub.work";
 
@@ -176,17 +176,17 @@ ${SUBSUB_MARK_SVG}
 #subsub-apply .ss-f em{font-size:12px;opacity:.7;font-style:normal}
 #subsub-apply .ss-row{display:flex;gap:12px;flex-wrap:wrap}
 #subsub-apply .ss-row > .ss-f{flex:1 1 150px}
-#subsub-apply input{font:inherit;font-size:15px;padding:9px 11px;
+#subsub-apply input{font:inherit;font-size:16px;line-height:1.4;padding:10px 12px;min-height:44px;
   border:1px solid #c9d2cc;border-radius:8px;background:#fff;color:#16241d;width:100%;
-  box-sizing:border-box}
+  box-sizing:border-box;margin:0}
 #subsub-apply input:focus{outline:2px solid ${accent};
   outline-offset:1px;border-color:${accent}}
 #subsub-apply .ss-chips{display:flex;flex-wrap:wrap;gap:7px}
-#subsub-apply .ss-chip{font:inherit;font-size:13px;padding:7px 12px;border-radius:20px;
+#subsub-apply .ss-chip{font:inherit;font-size:14px;padding:8px 14px;min-height:38px;border-radius:20px;
   border:1px solid #c9d2cc;background:#fff;color:#16241d;cursor:pointer}
 #subsub-apply .ss-chip.on{background:${accent};border-color:${accent};color:${btnText}}
 #subsub-apply .ss-actions{display:flex;gap:10px;align-items:center}
-#subsub-apply .ss-actions button{font:inherit;font-size:15px;font-weight:600;padding:11px 18px;
+#subsub-apply .ss-actions button{font:inherit;font-size:16px;font-weight:600;padding:12px 20px;min-height:46px;
   border:0;border-radius:8px;background:${accent};color:${btnText};cursor:pointer}
 #subsub-apply .ss-back{background:transparent !important;color:inherit !important;
   border:1px solid #c9d2cc !important;font-weight:500 !important}
@@ -481,36 +481,46 @@ export const leadFormServiceIds = (ids) => {
   const ok = (Array.isArray(ids) ? ids : []).filter((id) => TRADES.some((t) => t.id === id));
   return ok.length ? [...new Set(ok)] : LEAD_FORM_SERVICES;
 };
-export function leadFormHtml({ subdomain, accountName, theme = null, apiOrigin = API_ORIGIN, services = null } = {}) {
+export function leadFormHtml({ subdomain, accountName, theme = null, apiOrigin = API_ORIGIN, services = null,
+  intro = null, consent = null, thanks = null, preview = false } = {}) {
   const sub = String(subdomain || "").toLowerCase().replace(/[^a-z0-9-]/g, "");
   if (!sub) return "";
   // THE SAME DESIGN AS THE SIGN-UP FORM ON BRANDING (applyFormHtml): two steps
   // with dots, the same labels, inputs and chips, a confirmation panel with a
   // tick, and Powered by SubSub. Two forms from one account pasted onto one
   // website must not look like two products.
+  //
+  // 120. It takes the site it lands on: the font and the text colour are the
+  // page's own (inherit), and it is sized by its CONTAINER rather than the
+  // screen, so a sidebar column and a full-width section both get a form that
+  // fits. The line above it, the consent statement and the thanks are the
+  // account's own words (CRM -> Setup -> Website form); blank is the standard.
   const accent = hex(theme && theme.accent, EMBED_DEFAULT_ACCENT);
   const btnText = hex(theme && theme.btnText, EMBED_DEFAULT_BTN_TEXT);
   const accentDark = darken(accent);
   const name = esc(accountName || "us");
+  const introText = String(intro || "").trim() || WEB_INTRO_DEFAULT;
+  const consentText = String(consent || "").trim() || webConsentText(accountName);
+  const thanksText = String(thanks || "").trim() || WEB_THANKS_DEFAULT;
   const chips = leadFormServiceIds(services).map((id) => TRADES.find((t) => t.id === id)).map((s) =>
     `<label class="ss-chip"><input type="checkbox" name="services" value="${s.id}"> ${esc(s.label)}</label>`).join("\n        ");
   return `<!-- ${esc(accountName || "SubSub").replace(/-{2,}/g, "-")} estimate request form, from SubSub. Requests land in your SubSub CRM. -->
 <div id="subsub-lead">
+  <p class="ss-intro">${esc(introText)}</p>
   <form class="ss-form" novalidate>
-    <div class="ss-steps"><span class="ss-dot on"></span><span class="ss-dot"></span></div>
+    <div class="ss-steps" aria-hidden="true"><span class="ss-dot on"></span><span class="ss-dot"></span></div>
+    <p class="ss-count">Step <span class="ss-at">1</span> of 2</p>
 
     <div class="ss-step" data-step="1">
-      <p class="ss-lede">What can we help with?</p>
-      <span class="ss-label">What do you need?</span>
+      <span class="ss-label">What do you need? <b>*</b></span>
       <div class="ss-chips">
         ${chips}
       </div>
       <label class="ss-f"><span>Tell us about the project</span>
-        <textarea name="message" rows="4"></textarea></label>
+        <textarea name="message" rows="4" placeholder="What's going on, and anything we should know"></textarea></label>
     </div>
 
     <div class="ss-step" data-step="2" hidden>
-      <p class="ss-lede">How do we reach you?</p>
       <div class="ss-row">
         <label class="ss-f"><span>First name <b>*</b></span>
           <input type="text" name="firstName" autocomplete="given-name" /></label>
@@ -523,6 +533,7 @@ export function leadFormHtml({ subdomain, accountName, theme = null, apiOrigin =
         <label class="ss-f"><span>Email</span>
           <input type="email" name="email" autocomplete="email" /></label>
       </div>
+      <p class="ss-hint">A mobile number or an email, so we can reach you.</p>
       <label class="ss-f"><span>Street address</span>
         <input type="text" name="street" autocomplete="street-address" /></label>
       <div class="ss-row">
@@ -533,7 +544,7 @@ export function leadFormHtml({ subdomain, accountName, theme = null, apiOrigin =
         <label class="ss-f ss-short"><span>ZIP</span>
           <input type="text" name="zip" inputmode="numeric" maxlength="5" autocomplete="postal-code" /></label>
       </div>
-      <label class="ss-ok"><input type="checkbox" name="consent"> ${esc(webConsentText(accountName))}</label>
+      <label class="ss-ok"><input type="checkbox" name="consent"> <span class="ss-consent">${esc(consentText)}</span></label>
       <div class="ss-hp" aria-hidden="true"><label>Website<input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
     </div>
 
@@ -544,13 +555,16 @@ export function leadFormHtml({ subdomain, accountName, theme = null, apiOrigin =
       <button type="submit" class="ss-go" hidden>Request a free estimate</button>
     </div>
   </form>
-  <div class="ss-done" role="status" aria-live="polite" hidden>
+  <div class="ss-done" role="status" aria-live="polite" tabindex="-1" hidden>
     <svg class="ss-tick" viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"
       fill="none" stroke="currentColor" stroke-width="2.5"
       stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
-    <h3>Request sent</h3>
-    <p class="ss-done-lede">Thanks for reaching out.</p>
-    <p>Someone from ${name} will be in touch soon to set up your free estimate.</p>
+    <h3>Request sent<span class="ss-done-who"></span></h3>
+    <p class="ss-done-lede">${esc(thanksText)}</p>
+    <ul class="ss-done-list" hidden>
+      <li class="ss-done-what" hidden></li>
+      <li class="ss-done-reach" hidden></li>
+    </ul>
     <p class="ss-done-sig">&mdash; The ${name} team</p>
   </div>
   <a class="ss-by" href="https://subsub.work" target="_blank" rel="noopener"
@@ -560,64 +574,83 @@ ${SUBSUB_MARK_SVG}
   </a>
 </div>
 <style>
-#subsub-lead .ss-form{display:flex;flex-direction:column;gap:14px;max-width:460px;font:inherit;color:inherit}
+#subsub-lead{container-type:inline-size;width:100%;max-width:560px;box-sizing:border-box;font:inherit;color:inherit;text-align:left}
+#subsub-lead *,#subsub-lead *::before,#subsub-lead *::after{box-sizing:border-box}
+#subsub-lead .ss-intro{margin:0 0 16px;font-size:16px;line-height:1.5}
+#subsub-lead .ss-form{display:flex;flex-direction:column;gap:14px;font:inherit;color:inherit}
 #subsub-lead .ss-form[hidden],#subsub-lead .ss-done[hidden],#subsub-lead .ss-step[hidden],
-#subsub-lead .ss-actions button[hidden]{display:none}
+#subsub-lead .ss-actions button[hidden],#subsub-lead [hidden]{display:none}
 #subsub-lead .ss-steps{display:flex;gap:6px}
-#subsub-lead .ss-dot{width:26px;height:4px;border-radius:2px;background:#d9e0db}
+#subsub-lead .ss-dot{width:26px;height:4px;border-radius:2px;background:rgba(127,127,127,.3)}
 #subsub-lead .ss-dot.on{background:${accent}}
+#subsub-lead .ss-count{margin:-8px 0 0;font-size:12px;opacity:.65}
 #subsub-lead .ss-step{display:flex;flex-direction:column;gap:14px}
-#subsub-lead .ss-lede{margin:0;font-size:14px;opacity:.75}
-#subsub-lead .ss-f{display:flex;flex-direction:column;gap:5px;font-size:14px}
+#subsub-lead .ss-f{display:flex;flex-direction:column;gap:5px;font-size:14px;min-width:0}
 #subsub-lead .ss-f > span,#subsub-lead .ss-label{font-weight:600;font-size:14px}
-#subsub-lead .ss-f b{color:#b5442e;font-weight:600}
+#subsub-lead .ss-f b,#subsub-lead .ss-label b{color:#b5442e;font-weight:600}
+#subsub-lead .ss-hint{margin:-6px 0 0;font-size:12.5px;opacity:.7}
 #subsub-lead .ss-row{display:flex;gap:12px;flex-wrap:wrap}
 #subsub-lead .ss-row > .ss-f{flex:1 1 150px}
 #subsub-lead .ss-row > .ss-short{flex:0 1 90px}
 #subsub-lead input[type=text],#subsub-lead input[type=email],#subsub-lead input[type=tel],#subsub-lead textarea{
-  font:inherit;font-size:15px;padding:9px 11px;border:1px solid #c9d2cc;border-radius:8px;
-  background:#fff;color:#16241d;width:100%;box-sizing:border-box}
-#subsub-lead textarea{min-height:88px;resize:vertical}
+  font:inherit;font-size:16px;line-height:1.4;padding:10px 12px;min-height:44px;border:1px solid #c9d2cc;border-radius:8px;
+  background:#fff;color:#16241d;width:100%;margin:0}
+#subsub-lead textarea{min-height:96px;resize:vertical}
 #subsub-lead input:focus,#subsub-lead textarea:focus{outline:2px solid ${accent};outline-offset:1px;border-color:${accent}}
-#subsub-lead .ss-chips{display:flex;flex-wrap:wrap;gap:7px}
-#subsub-lead .ss-chip{font:inherit;font-size:13px;padding:7px 12px;border-radius:20px;
+#subsub-lead .ss-chips{display:flex;flex-wrap:wrap;gap:8px}
+#subsub-lead .ss-chip{position:relative;font:inherit;font-size:14px;padding:8px 14px;min-height:38px;border-radius:20px;
   border:1px solid #c9d2cc;background:#fff;color:#16241d;cursor:pointer;display:inline-flex;align-items:center}
 #subsub-lead .ss-chip input{position:absolute;opacity:0;width:1px;height:1px;margin:0}
 #subsub-lead .ss-chip.on{background:${accent};border-color:${accent};color:${btnText}}
+#subsub-lead .ss-chip.on::before{content:"\\2713";margin-right:6px;font-weight:700}
 #subsub-lead .ss-chip:focus-within{outline:2px solid ${accent};outline-offset:1px}
-#subsub-lead .ss-ok{display:flex;gap:8px;align-items:flex-start;font-size:12.5px;line-height:1.45;opacity:.85}
-#subsub-lead .ss-ok input{margin-top:2px;flex:none}
+#subsub-lead .ss-ok{display:flex;gap:10px;align-items:flex-start;font-size:13px;line-height:1.5;cursor:pointer}
+#subsub-lead .ss-ok input{margin:3px 0 0;flex:none;width:18px;height:18px;accent-color:${accent}}
+#subsub-lead .ss-consent{opacity:.85}
 #subsub-lead .ss-hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
-#subsub-lead .ss-actions{display:flex;gap:10px;align-items:center}
-#subsub-lead .ss-actions button{font:inherit;font-size:15px;font-weight:600;padding:11px 18px;
+#subsub-lead .ss-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#subsub-lead .ss-actions button{font:inherit;font-size:16px;font-weight:600;padding:12px 20px;min-height:46px;
   border:0;border-radius:8px;background:${accent};color:${btnText};cursor:pointer}
 #subsub-lead .ss-back{background:transparent !important;color:inherit !important;
   border:1px solid #c9d2cc !important;font-weight:500 !important}
 #subsub-lead .ss-actions button:hover:not(:disabled){background:${accentDark}}
-#subsub-lead .ss-back:hover{background:#f3f5f4 !important}
+#subsub-lead .ss-back:hover{background:rgba(127,127,127,.1) !important}
 #subsub-lead .ss-actions button:disabled{opacity:.6;cursor:default}
 #subsub-lead .ss-msg{margin:0;font-size:14px;line-height:1.45}
-#subsub-lead .ss-msg.bad{color:#b5442e}
-#subsub-lead .ss-done{max-width:460px;text-align:center;padding:30px 22px;
-  border:1px solid #c9d2cc;border-radius:12px;background:#f5faf7}
-#subsub-lead .ss-tick{display:block;margin:0 auto 14px;width:44px;height:44px;padding:7px;
-  box-sizing:border-box;border-radius:50%;background:${accent};color:${btnText}}
-#subsub-lead .ss-done h3{margin:0 0 10px;font:inherit;font-size:19px;font-weight:700;line-height:1.3;color:#16241d}
-#subsub-lead .ss-done p{margin:0 0 10px;font-size:14.5px;line-height:1.55;color:#4a5a51}
-#subsub-lead .ss-done-lede{font-size:15.5px !important;color:#16241d !important;font-weight:600}
-#subsub-lead .ss-done-sig{margin:0 !important;font-size:13.5px !important;font-weight:600;color:#16241d !important}
+#subsub-lead .ss-msg:empty{display:none}
+#subsub-lead .ss-msg.bad{color:#b5442e;font-weight:600}
+#subsub-lead .ss-done{text-align:center;padding:32px 24px;
+  border:1px solid #c9d2cc;border-radius:12px;background:#f5faf7;color:#16241d;outline:none}
+#subsub-lead .ss-tick{display:block;margin:0 auto 14px;width:48px;height:48px;padding:8px;
+  border-radius:50%;background:${accent};color:${btnText}}
+#subsub-lead .ss-done h3{margin:0 0 10px;font:inherit;font-size:20px;font-weight:700;line-height:1.3;color:#16241d}
+#subsub-lead .ss-done p{margin:0 0 12px;font-size:15px;line-height:1.55;color:#4a5a51}
+#subsub-lead .ss-done-lede{color:#16241d !important}
+#subsub-lead .ss-done-list{list-style:none;margin:0 auto 14px;padding:12px 14px;max-width:380px;text-align:left;
+  border-radius:8px;background:#fff;border:1px solid #dfe6e1;font-size:14px;line-height:1.5;color:#16241d}
+#subsub-lead .ss-done-list li + li{margin-top:6px}
+#subsub-lead .ss-done-sig{margin:0 !important;font-size:14px !important;font-weight:600;color:#16241d !important}
 #subsub-lead .ss-by{display:flex;align-items:center;justify-content:center;gap:6px;
-  margin:16px 0 0;max-width:460px;font-size:11.5px;opacity:.55;color:inherit;text-decoration:none}
+  margin:16px 0 0;font-size:11.5px;opacity:.55;color:inherit;text-decoration:none}
 #subsub-lead .ss-by:hover{opacity:.9}
 #subsub-lead .ss-by svg{height:13px;width:auto;display:block;flex:none}
+@container (max-width:420px){
+  #subsub-lead .ss-row{flex-direction:column}
+  #subsub-lead .ss-row > .ss-f,#subsub-lead .ss-row > .ss-short{flex:1 1 auto}
+  #subsub-lead .ss-actions{flex-direction:column-reverse;align-items:stretch}
+  #subsub-lead .ss-actions button{width:100%}
+  #subsub-lead .ss-done{padding:26px 16px}
+}
 </style>
 <script>
 (function () {
   var root = document.getElementById("subsub-lead");
   if (!root) return;
+  var PREVIEW = ${preview ? "true" : "false"};
   var form = root.querySelector(".ss-form"), msg = root.querySelector(".ss-msg"), done = root.querySelector(".ss-done");
   var steps = root.querySelectorAll(".ss-step"), dots = root.querySelectorAll(".ss-dot");
   var back = root.querySelector(".ss-back"), next = root.querySelector(".ss-next"), go = root.querySelector(".ss-go");
+  var atEl = root.querySelector(".ss-at");
   var at = 1;
   root.querySelectorAll(".ss-chip input").forEach(function (box) {
     box.addEventListener("change", function () { box.parentNode.classList.toggle("on", box.checked); });
@@ -626,46 +659,67 @@ ${SUBSUB_MARK_SVG}
     at = n;
     for (var i = 0; i < steps.length; i++) steps[i].hidden = (i + 1) !== n;
     for (var j = 0; j < dots.length; j++) { if (j < n) dots[j].classList.add("on"); else dots[j].classList.remove("on"); }
+    if (atEl) atEl.textContent = String(n);
     back.hidden = n === 1; next.hidden = n === steps.length; go.hidden = n !== steps.length;
     msg.className = "ss-msg"; msg.textContent = "";
   }
-  function trouble() {
+  function bad(t) { msg.className = "ss-msg bad"; msg.textContent = t; }
+  // Said on the step it is about, before they move on.
+  function trouble(n) {
     var d = new FormData(form);
+    if (n === 1) return d.getAll("services").length ? null : "Pick what you need help with.";
     if (!d.get("firstName") && !d.get("lastName")) return "Please add your name.";
-    if (!d.get("email") && String(d.get("phone") || "").replace(/\\D/g, "").length < 10) {
-      return "Please add a mobile number or an email so we can reach you.";
-    }
+    var digits = String(d.get("phone") || "").replace(/\\D/g, "");
+    if (!d.get("email") && digits.length < 10) return "Please add a mobile number or an email so we can reach you.";
+    if (d.get("email") && !/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(String(d.get("email")))) return "That email address doesn't look right.";
     return null;
   }
-  next.addEventListener("click", function () { show(at + 1); });
+  next.addEventListener("click", function () { var t = trouble(at); if (t) { bad(t); return; } show(at + 1); });
   back.addEventListener("click", function () { show(at - 1); });
+  function finish(d) {
+    // The form is REPLACED by the thanks, never reset: a blank form under
+    // "we got it" reads as an invitation to send it again.
+    var first = String(d.get("firstName") || "").trim();
+    var who = root.querySelector(".ss-done-who");
+    if (who && first) who.textContent = ", " + first;
+    var picked = [].slice.call(root.querySelectorAll(".ss-chip.on")).map(function (c) { return c.textContent.trim(); });
+    var what = root.querySelector(".ss-done-what");
+    if (what && picked.length) { what.textContent = "You asked about: " + picked.join(", "); what.hidden = false; }
+    var reach = root.querySelector(".ss-done-reach");
+    var how = [d.get("phone"), d.get("email")].filter(function (x) { return x; }).join(" or ");
+    if (reach && how) { reach.textContent = "We'll reach you at " + how + "."; reach.hidden = false; }
+    var list = root.querySelector(".ss-done-list");
+    if (list && ((what && !what.hidden) || (reach && !reach.hidden))) list.hidden = false;
+    form.hidden = true; done.hidden = false;
+    if (done.focus) done.focus();
+    if (done.scrollIntoView) done.scrollIntoView({ block: "nearest" });
+  }
   form.addEventListener("submit", function (e) {
     e.preventDefault();
-    if (at !== steps.length) { show(at + 1); return; }
-    var bad = trouble();
-    if (bad) { msg.className = "ss-msg bad"; msg.textContent = bad; return; }
+    if (at !== steps.length) { var t0 = trouble(at); if (t0) { bad(t0); return; } show(at + 1); return; }
+    var t = trouble(1) || trouble(2);
+    if (t) { bad(t); return; }
     var d = new FormData(form);
     go.disabled = true; msg.className = "ss-msg"; msg.textContent = "Sending\\u2026";
+    if (PREVIEW) { setTimeout(function () { go.disabled = false; finish(d); }, 350); return; }
     fetch("${esc(apiOrigin)}/api/public/lead/${esc(sub)}", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         firstName: d.get("firstName"), lastName: d.get("lastName"), phone: d.get("phone"), email: d.get("email"),
         street: d.get("street"), city: d.get("city"), state: String(d.get("state") || "").toUpperCase(), zip: d.get("zip"),
         services: d.getAll("services"), message: d.get("message"), website: d.get("website"),
-        consent: !!d.get("consent")
+        consent: !!d.get("consent"), consentWords: root.querySelector(".ss-consent").textContent
       })
     }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (body) {
         if (!r.ok) throw body;
-        form.hidden = true; done.hidden = false;
-        if (done.scrollIntoView) done.scrollIntoView({ block: "nearest" });
+        finish(d);
       });
     }).catch(function (err) {
-      msg.className = "ss-msg bad";
-      msg.textContent = err && err.error === "rate_limited" ? "Too many requests from here just now. Try again shortly."
+      bad(err && err.error === "rate_limited" ? "Too many requests from here just now. Try again shortly."
         : err && (err.error === "bad_phone" || err.field === "phone") ? "That mobile number doesn't look right."
         : err && (err.field === "email") ? "That email address doesn't look right."
-        : "That didn't send. Please try again in a moment.";
+        : "That didn't send. Please try again in a moment.");
     }).then(function () { go.disabled = false; });
   });
   show(1);

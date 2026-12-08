@@ -29,6 +29,7 @@ import { fileURLToPath } from "node:url";
 import { makeD1, makeR2, freshDb } from "./lib/d1-sqlite.mjs";
 import { signEstimateFor } from "./lib/signed-estimate.mjs";
 import { runCheck } from "./lib/check-sql.mjs";
+import { textHash, webConsentText, WEB_CONSENT_VERSION, WEB_CONSENT_VERSION_OLD } from "../shared/crmsales.js";
 import { salesReport, validDeal, dollarsToCents, optOutBlock, validSequence, fillTemplate, sequenceStop,
   unknownVars, unsubscribePathToken } from "../shared/crmsales.js";
 
@@ -308,6 +309,36 @@ try {
   ck("a form with no way to reach them is refused", st === 400 && b.error === "contact_required");
   [st] = await json(await pub(env, "/api/public/lead/soundpm", { method: "POST", body: form, ip: "9.9.9.5" }));
   ck("an account that does not sell to homeowners has no form", st === 404);
+
+  console.log("\n-- 120. the website form's words --");
+  [st, b] = await json(await call(env, "/api/crm-web-form"));
+  ck("an account with nothing saved reads the standard words", st === 200 && b.ready === true && b.intro === null && b.consent === null, JSON.stringify(b));
+  [st] = await json(await call(env, "/api/crm-web-form", { method: "PUT", who: "u_sm", body: { intro: "x" } }));
+  ck("a sales manager cannot change them", st === 403);
+  [st, b] = await json(await call(env, "/api/crm-web-form", { method: "PUT", body: { consent: "x".repeat(1501) } }));
+  ck("a consent past its length is refused by name", st === 400 && b.error === "too_long" && b.key === "consent", JSON.stringify(b));
+  const custom = "Outerhome may call, text and email me. Reply STOP to opt out.";
+  [st, b] = await json(await call(env, "/api/crm-web-form", { method: "PUT",
+    body: { intro: "  Free roof checks.  ", consent: custom, thanks: "", services: ["roofing", "bogus"] } }));
+  ck("the office saves them, tidied", st === 200 && b.intro === "Free roof checks." && b.consent === custom && b.thanks === null, JSON.stringify(b));
+  ck("and a trade that does not exist is dropped", JSON.stringify(b.services) === '["roofing"]', JSON.stringify(b.services));
+  const leadForm = { firstName: "Mo", phone: "2535550199", services: ["roofing"], consent: true };
+  [st] = await json(await pub(env, "/api/public/lead/outerhome", { method: "POST", body: { ...leadForm, consentWords: custom }, ip: "9.9.9.21" }));
+  const moLead = db.prepare(`SELECT id FROM sales_leads WHERE phone = '2535550199'`).get();
+  const moCs = db.prepare(`SELECT script_version, text FROM sales_lead_consents WHERE lead_id = ?`).get(moLead?.id);
+  ck("a request sent with the account's own words records them by hash", st === 200 && moCs?.script_version === `web-custom-${textHash(custom)}` && moCs.text === 1, JSON.stringify(moCs));
+  const kept = db.prepare(`SELECT text FROM web_consent_texts WHERE account_id = 'acc_gc' AND hash = ?`).get(textHash(custom));
+  ck("and the exact words are kept under that hash", kept?.text === custom, JSON.stringify(kept));
+  [st] = await json(await pub(env, "/api/public/lead/outerhome", { method: "POST",
+    body: { ...leadForm, phone: "2535550198", consentWords: webConsentText("Outerhome") }, ip: "9.9.9.22" }));
+  const stdCs = db.prepare(`SELECT script_version FROM sales_lead_consents WHERE lead_id = (SELECT id FROM sales_leads WHERE phone = '2535550198')`).get();
+  ck("the standard words keep the standard version", stdCs?.script_version === WEB_CONSENT_VERSION, JSON.stringify(stdCs));
+  const before = db.prepare(`SELECT COUNT(*) AS n FROM web_consent_texts`).get().n;
+  [st] = await json(await pub(env, "/api/public/lead/outerhome", { method: "POST",
+    body: { firstName: "Old", phone: "2535550197", consentEmail: true, consentPhone: true, consentText: true }, ip: "9.9.9.23" }));
+  const oldCs = db.prepare(`SELECT script_version FROM sales_lead_consents WHERE lead_id = (SELECT id FROM sales_leads WHERE phone = '2535550197')`).get();
+  ck("a form pasted before 120 still reads as before", st === 200 && oldCs?.script_version === WEB_CONSENT_VERSION_OLD
+    && db.prepare(`SELECT COUNT(*) AS n FROM web_consent_texts`).get().n === before, JSON.stringify(oldCs));
 } catch (err) {
   console.error(err);
   fail++;

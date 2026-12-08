@@ -3310,3 +3310,21 @@ CREATE TABLE IF NOT EXISTS crew_event_invites (
   PRIMARY KEY (event_id, company_id)
 );
 CREATE INDEX IF NOT EXISTS ix_crew_event_invites_company ON crew_event_invites(company_id);
+
+CREATE TABLE IF NOT EXISTS web_form_settings (
+  account_id   TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+  intro        TEXT,
+  consent_text TEXT,
+  thanks       TEXT,
+  services     TEXT NOT NULL DEFAULT '[]',
+  updated_by   TEXT,
+  updated_at   TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS web_consent_texts (
+  account_id  TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  hash        TEXT NOT NULL,
+  text        TEXT NOT NULL,
+  first_seen  TEXT NOT NULL,
+  PRIMARY KEY (account_id, hash)
+);

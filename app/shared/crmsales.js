@@ -557,6 +557,55 @@ export const WEB_CONSENT_VERSION = "web-one-2026-11-25";
 export const WEB_CONSENT_VERSION_OLD = "web-2026-11-25";
 export const webConsentText = (accountName) =>
   `I agree that ${accountName || "this company"} may contact me about my project by call, text and email at the number and address above, including with automated technology. Consent is not a condition of purchase. Message frequency varies. Msg & data rates may apply. Reply STOP to opt out.`;
+// 120. The words on the website form are the account's to edit: the line
+// above the form, and the consent statement. A custom consent is recorded by
+// what it said, so "what did they agree to" is answerable later: the version
+// stored on the lead is a hash of the exact text, and the text itself is kept
+// in web_consent_texts under that hash.
+export const WEB_INTRO_DEFAULT = "Tell us what you need and we'll be in touch to set up a free estimate.";
+export const WEB_INTRO_MAX = 400;
+export const WEB_CONSENT_MAX = 1500;
+export const WEB_THANKS_DEFAULT = "Thanks for reaching out. Someone from our team will be in touch soon to set up your free estimate.";
+export const WEB_THANKS_MAX = 400;
+const tidy = (v) => String(v == null ? "" : v).replace(/\r\n?/g, "\n").replace(/[ \t]+/g, " ").trim();
+// FNV-1a, 32 bits: deterministic in the browser and the Worker alike.
+export function textHash(text) {
+  let h = 0x811c9dc5;
+  const s = String(text || "");
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(16).padStart(8, "0");
+}
+// What a form's consent statement was, as a version. The standard words keep
+// the standard version; anything else is web-custom-<hash>.
+export function webConsentVersion(text, accountName) {
+  const t = tidy(text);
+  if (!t || t === tidy(webConsentText(accountName))) return WEB_CONSENT_VERSION;
+  return `web-custom-${textHash(t)}`;
+}
+// The words that are missing from a consent statement and that a TCPA
+// statement normally carries. Said on the screen, never refused: the words
+// are the account's, and a lawyer's call rather than ours.
+export function consentWarnings(text) {
+  const t = tidy(text).toLowerCase();
+  const out = [];
+  if (!/\bstop\b/.test(t)) out.push("how to opt out (Reply STOP)");
+  if (!/condition of (any )?purchase/.test(t)) out.push("that consent is not a condition of purchase");
+  if (!/rates may apply/.test(t)) out.push("that message and data rates may apply");
+  if (!/automat/.test(t)) out.push("that contact may use automated technology");
+  return out;
+}
+// Settings as stored. Blank means the standard words.
+export function validWebFormSettings(b) {
+  const o = b && typeof b === "object" ? b : {};
+  const intro = tidy(o.intro);
+  const consent = tidy(o.consent);
+  const thanks = tidy(o.thanks);
+  if (intro.length > WEB_INTRO_MAX) return { ok: false, error: "too_long", key: "intro" };
+  if (consent.length > WEB_CONSENT_MAX) return { ok: false, error: "too_long", key: "consent" };
+  if (thanks.length > WEB_THANKS_MAX) return { ok: false, error: "too_long", key: "thanks" };
+  const services = Array.isArray(o.services) ? [...new Set(o.services.map((x) => String(x || "")).filter(Boolean))].slice(0, 40) : null;
+  return { ok: true, value: { intro: intro || null, consent: consent || null, thanks: thanks || null, services } };
+}
 // The three answers a form sent: the one box, or the old three.
 export function webConsent(b) {
   const o = b && typeof b === "object" ? b : {};

@@ -397,7 +397,10 @@ WITH spec(j) AS (SELECT
   ',["m118_review_entries","col","review_entries",["id","account_id","platform","rating","author","body","reviewed_on","url","lead_id","response","response_status","responded_at","responded_by","created_by","created_at","deleted_at"]]' ||
   -- 119. Internal events for the companies on a roster.
   ',["m119_crew_events","col","crew_events",["id","account_id","kind","title","location","date","start_time","end_time","notes","created_by","created_at","updated_at","canceled_at","canceled_by"]]' ||
-  ',["m119_crew_event_invites","col","crew_event_invites",["event_id","company_id","response","responded_at","responded_by","emailed_at","invited_at"]]')) ||
+  ',["m119_crew_event_invites","col","crew_event_invites",["event_id","company_id","response","responded_at","responded_by","emailed_at","invited_at"]]' ||
+  -- 120. The website form's words.
+  ',["m120_web_form_settings","col","web_form_settings",["account_id","intro","consent_text","thanks","services","updated_by","updated_at"]]' ||
+  ',["m120_web_consent_texts","col","web_consent_texts",["account_id","hash","text","first_seen"]]')) ||
   ']'),
 want(name, kind, on_, cols) AS (
   SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'),

@@ -144,7 +144,7 @@ import { rankQuotes, quoteSpread, requestState, stateLabel, quotableSubs,
 import { PACK_KINDS, inLink, SHARE_DAYS } from "../shared/docshare.js";
 import { applyFormHtml, applyLink, applyUrl, applyTargetOk, signInUrl, signInButtonHtml, signUpButtonHtml, signUpNote, signInNote, cleanHomeUrl, HOME_URL_MAX, leadFormHtml, leadFormServiceIds, LEAD_FORM_SERVICES } from "../shared/embed.js";
 import { LOST_REASONS, lostReasonLabel, dollarsToCents, centsText, salesReport, OPT_OUT_TEXT, STOP_TEXT, TEMPLATE_VARS,
-  fillTemplate, leadVars, unsubscribePathToken, TEMPLATE_CHANNELS, MAX_TEXT_TEMPLATE, webConsentText,
+  fillTemplate, leadVars, unsubscribePathToken, TEMPLATE_CHANNELS, MAX_TEXT_TEMPLATE, webConsentText, consentWarnings, WEB_INTRO_DEFAULT, WEB_INTRO_MAX, WEB_CONSENT_MAX, WEB_THANKS_DEFAULT, WEB_THANKS_MAX,
   PERIODS, periodRange, periodStats, inPeriod, periodMonths } from "../shared/crmsales.js";
 import { hiresLabelFor, workingForVerb } from "../shared/hires.js";
 import { PROPOSAL_STATUSES, CLAIM_STATUSES, ROUTING_MODES, LEAD_FILE_KINDS, MAX_LEAD_FILES, MAX_IMPORT, IMPORT_FIELDS,
@@ -34034,21 +34034,58 @@ function CrmSequences({ lib, onReload }) {
 
 // 110. The homeowner form for the account's own website: copy the code,
 // see what it looks like. Requests land in Leads as from the website, with
-// what they wrote waiting in the Inbox. 111: which of SubSub's trades it
-// offers is chosen here, before the code is copied, and remembered on this
-// device; the consent is one statement and one box.
+// what they wrote waiting in the Inbox. 120: three numbered steps. What it
+// offers; its words (the line above the form, the consent statement and the
+// thanks, saved per account and editable); then the preview and the code.
+// Copy works on the code tab only, because copying what you have not looked
+// at is how the wrong words end up on a website.
+const webFormErrText = (e) => {
+  const code = e?.body?.error;
+  if (code === "migration_needed") return `Saving these isn't set up on this database yet. Run migration ${e.body.migration || "120_web_form"}.`;
+  if (code === "too_long") return e.body.key === "consent" ? "The consent statement is too long." : e.body.key === "intro" ? "The line above the form is too long." : "The thanks is too long.";
+  if (code === "scale_required") return "The website form is part of the CRM on Scale.";
+  if (!e?.status) return "Couldn't reach SubSub just now. Check the connection and try again.";
+  return `That didn't save (${code || e.status}). Try again.`;
+};
 function LeadFormEmbed({ subdomain, accountName, theme }) {
   const key = `ss_leadform_services:${subdomain}`;
-  const [picked, setPicked] = useState(() => {
-    try { const v = JSON.parse(localStorage.getItem(key) || "null"); return Array.isArray(v) ? leadFormServiceIds(v) : LEAD_FORM_SERVICES; }
-    catch { return LEAD_FORM_SERVICES; }
-  });
+  const localPicked = () => {
+    try { const v = JSON.parse(localStorage.getItem(key) || "null"); return Array.isArray(v) ? leadFormServiceIds(v) : null; }
+    catch { return null; }
+  };
+  const blank = { intro: "", consent: "", thanks: "" };
+  const [picked, setPicked] = useState(() => localPicked() || LEAD_FORM_SERVICES);
+  const [words, setWords] = useState(blank);
+  const [saved, setSaved] = useState({ ...blank, services: null });
+  const [loaded, setLoaded] = useState(false);
+  const [notReady, setNotReady] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [saveMsg, setSaveMsg] = useState("");
+  const [err, setErr] = useState(null);
+  useEffect(() => {
+    let live = true;
+    api.crmWebForm().then((r) => {
+      if (!live) return;
+      const w = { intro: r.intro || "", consent: r.consent || "", thanks: r.thanks || "" };
+      setWords(w);
+      const svc = Array.isArray(r.services) && r.services.length ? leadFormServiceIds(r.services) : null;
+      if (svc) setPicked(svc);
+      setSaved({ ...w, services: svc });
+      setNotReady(r.ready === false ? (r.migration || "120_web_form") : null);
+    }).catch(() => {}).finally(() => { if (live) setLoaded(true); });
+    return () => { live = false; };
+  }, []);
   const setPick = (ids) => { setPicked(ids); try { localStorage.setItem(key, JSON.stringify(ids)); } catch { /* private mode */ } };
-  const html = useMemo(() => leadFormHtml({ subdomain, accountName, theme, services: picked }), [subdomain, accountName, theme, picked]);
+  const formArgs = { subdomain, accountName, theme, services: picked, intro: words.intro, consent: words.consent, thanks: words.thanks };
+  const html = useMemo(() => leadFormHtml(formArgs), [subdomain, accountName, theme, picked, words]); // eslint-disable-line react-hooks/exhaustive-deps
+  const previewHtml = useMemo(() => leadFormHtml({ ...formArgs, preview: true }), [subdomain, accountName, theme, picked, words]); // eslint-disable-line react-hooks/exhaustive-deps
   const [copied, setCopied] = useState("");
   const [view, setView] = useState("preview");
+  const [width, setWidth] = useState("wide");
+  const [previewKey, setPreviewKey] = useState(0);
   if (!html) return <p className="note">This account needs a SubSub address before it can have a website form.</p>;
   const copy = async () => {
+    if (view !== "code") return;
     try { await navigator.clipboard.writeText(html); setCopied("yes"); setTimeout(() => setCopied(""), 2200); }
     catch { setCopied("no"); setTimeout(() => setCopied(""), 3000); }
   };
@@ -34056,33 +34093,93 @@ function LeadFormEmbed({ subdomain, accountName, theme }) {
     const next = picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id];
     if (next.length) setPick(TRADES.map((t) => t.id).filter((t) => next.includes(t)));
   };
+  const svcKey = (a) => JSON.stringify(a || []);
+  const dirty = words.intro !== saved.intro || words.consent !== saved.consent || words.thanks !== saved.thanks
+    || svcKey(picked) !== svcKey(saved.services || LEAD_FORM_SERVICES);
+  const save = async () => {
+    setBusy(true); setErr(null); setSaveMsg("");
+    try {
+      const r = await api.saveCrmWebForm({ ...words, services: picked });
+      const w = { intro: r.intro || "", consent: r.consent || "", thanks: r.thanks || "" };
+      setWords(w); setSaved({ ...w, services: Array.isArray(r.services) && r.services.length ? r.services : null });
+      setSaveMsg("Saved. Copy the code again so your website gets the new words.");
+    } catch (e) { setErr(e); }
+    finally { setBusy(false); }
+  };
+  const consentShown = words.consent || webConsentText(accountName);
+  const warn = consentWarnings(consentShown);
+  const wrapPreview = (h) => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{margin:0;padding:24px 20px;font:15px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#16241d;background:#fff}</style></head>
+<body>${h}</body></html>`;
   return (
     <div className="crm-leadform" data-lead-form-embed>
       <p className="note">Paste it where homeowners ask for an estimate. Each request lands in Leads and the Inbox, and the office is emailed.</p>
-      <div className="fld"><span>What homeowners can ask for <span className="crm-card-n">{picked.length}</span></span>
+
+      <section className="lf-step" data-lf-step="1">
+        <h4 className="lf-step-h"><span className="lf-step-n">1</span>What homeowners can ask for <span className="crm-card-n">{picked.length}</span></h4>
         <div className="chips" data-lead-form-services>
           {TRADES.map((t) => (
             <button key={t.id} type="button" data-lead-form-service={t.id} aria-pressed={picked.includes(t.id)}
               className={`chip ${picked.includes(t.id) ? "on" : ""}`} onClick={() => toggle(t.id)}>{t.label}</button>
           ))}
         </div>
-        <span className="note">Pick at least one. A change here changes the code below; a form already on your website keeps what it had until you copy and paste it again.</span>
-      </div>
-      <div className="lf-consent" data-lead-form-consent>
-        <span className="lead-label">The consent they give</span>
-        <p>{webConsentText(accountName)}</p>
-        <span className="note">One box, left unticked, covering calls, texts and email. Ticked is a yes to all three; unticked is a no.</span>
-      </div>
-      <div className="form-actions">
-        <button className="btn-solid" data-lead-form-copy onClick={copy}>{copied === "yes" ? "Copied" : copied === "no" ? "Couldn't copy" : "Copy the code"}</button>
-      </div>
-      <div className="seg-tabs" role="tablist">
-        <button type="button" className={view === "preview" ? "on" : ""} onClick={() => setView("preview")}>The form</button>
-        <button type="button" className={view === "code" ? "on" : ""} onClick={() => setView("code")}>The code</button>
-      </div>
-      {view === "preview"
-        ? <iframe className="ecm-prev" title="Estimate request form preview" sandbox="allow-scripts allow-forms" srcDoc={html} data-lead-form-preview />
-        : <pre className="ecm-code" data-lead-form-code>{html}</pre>}
+        <span className="note">Pick at least one.</span>
+      </section>
+
+      <section className="lf-step" data-lf-step="2">
+        <h4 className="lf-step-h"><span className="lf-step-n">2</span>The words on it</h4>
+        <label className="fld"><span>Above the form</span>
+          <textarea rows={2} data-lf-intro maxLength={WEB_INTRO_MAX} value={words.intro} placeholder={WEB_INTRO_DEFAULT}
+            onChange={(e) => setWords({ ...words, intro: e.target.value })} />
+          <span className="note">The first thing a homeowner reads. Leave it blank for the standard line.</span>
+        </label>
+        <label className="fld" data-lead-form-consent><span>Consent statement</span>
+          <textarea rows={5} data-lf-consent maxLength={WEB_CONSENT_MAX} value={consentShown}
+            onChange={(e) => setWords({ ...words, consent: e.target.value === webConsentText(accountName) ? "" : e.target.value })} />
+          <span className="note">Shown beside one checkbox, left unticked. Ticked is a yes to calls, texts and email; unticked is a no. What they saw is recorded with each request.</span>
+        </label>
+        {words.consent && <button type="button" className="link-btn" data-lf-consent-reset onClick={() => setWords({ ...words, consent: "" })}>Back to the standard words</button>}
+        {warn.length > 0 && (
+          <p className="lf-warn" data-lf-consent-warn role="status"><AlertTriangle size={14} /> {" "}
+            {`A consent statement for texts usually says ${warn.join(", ")}. Have your own lawyer check it before you use it.`}</p>
+        )}
+        <label className="fld"><span>After they send it</span>
+          <textarea rows={2} data-lf-thanks maxLength={WEB_THANKS_MAX} value={words.thanks} placeholder={WEB_THANKS_DEFAULT}
+            onChange={(e) => setWords({ ...words, thanks: e.target.value })} />
+          <span className="note">Shown in place of the form once it is sent, with their name, what they asked for, and how you'll reach them.</span>
+        </label>
+        {notReady && <p className="lf-warn" role="status">Saving these isn't set up on this database yet. Run migration {notReady}. The code below still has your edits.</p>}
+        {err && <p className="form-err" role="alert">{webFormErrText(err)}</p>}
+        <div className="form-actions lf-save">
+          {saveMsg && !dirty && <span className="lf-saved" role="status"><Check size={14} /> {saveMsg}</span>}
+          <button className="btn-solid" data-lf-save disabled={busy || !loaded || !dirty} onClick={save}>{busy ? "Saving…" : dirty ? "Save" : "Saved"}</button>
+        </div>
+      </section>
+
+      <section className="lf-step" data-lf-step="3">
+        <h4 className="lf-step-h"><span className="lf-step-n">3</span>Preview and copy</h4>
+        <div className="lf-bar">
+          <div className="seg-tabs" role="tablist">
+            <button type="button" role="tab" aria-selected={view === "preview"} className={view === "preview" ? "on" : ""} data-lf-tab="preview" onClick={() => setView("preview")}><Eye size={13} /> The form</button>
+            <button type="button" role="tab" aria-selected={view === "code"} className={view === "code" ? "on" : ""} data-lf-tab="code" onClick={() => setView("code")}><Code2 size={13} /> The code</button>
+          </div>
+          {view === "preview" && (
+            <div className="seg-tabs lf-width" aria-label="Preview width">
+              <button type="button" className={width === "wide" ? "on" : ""} data-lf-width="wide" onClick={() => setWidth("wide")}>Wide</button>
+              <button type="button" className={width === "phone" ? "on" : ""} data-lf-width="phone" onClick={() => setWidth("phone")}>Phone</button>
+              <button type="button" className="link-btn" data-lf-reset onClick={() => setPreviewKey((k) => k + 1)}>Start over</button>
+            </div>
+          )}
+          <button className="btn-solid lf-copy" data-lead-form-copy disabled={view !== "code"} onClick={copy}
+            title={view !== "code" ? "Open The code to copy it" : undefined}>
+            {copied === "yes" ? "Copied" : copied === "no" ? "Couldn't copy" : "Copy the code"}</button>
+        </div>
+        {view !== "code" && <p className="note lf-copy-hint">Open <b>The code</b> to copy it.</p>}
+        {view === "preview"
+          ? <div className={`lf-prev-wrap ${width}`}><iframe key={previewKey} className="ecm-prev" title="Estimate request form preview" sandbox="allow-scripts allow-forms" srcDoc={wrapPreview(previewHtml)} data-lead-form-preview /></div>
+          : <pre className="lf-code" data-lead-form-code><code>{html}</code></pre>}
+        <p className="note">The preview sends nothing. Fill it in to see the confirmation. A form already on your website keeps what it had until you copy and paste it again.</p>
+      </section>
     </div>
   );
 }
@@ -61211,8 +61308,25 @@ button.job-insp:hover{border-color:#2f5577}
 .crm-seq-steps .fld:first-child{flex:0 0 96px}
 .crm-seq-steps .fld:nth-child(2){flex:1 1 220px}
 .fld-check{display:flex;gap:8px;align-items:center;font-size:14px;min-height:44px}
-.crm-leadform .ecm-prev{width:100%;min-height:640px;border:1px solid var(--line);border-radius:12px;background:#fff}
-.crm-leadform .ecm-code{max-height:360px;overflow:auto;white-space:pre-wrap;font-size:12px;background:var(--paper);border-radius:12px;padding:12px}
+.crm-leadform .ecm-prev{display:block;width:100%;height:720px;border:1px solid var(--line);border-radius:12px;background:#fff}
+.lf-step{border:1px solid var(--line);border-radius:12px;background:var(--card);padding:16px;display:flex;flex-direction:column;gap:12px}
+.lf-step-h{display:flex;align-items:center;gap:10px;margin:0;font-size:16px;font-weight:700}
+.lf-step-n{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;background:var(--ink);color:var(--card);font-size:12.5px;font-weight:700;flex:none}
+.lf-step .fld textarea{min-height:0}
+.lf-warn{display:flex;gap:6px;align-items:flex-start;margin:0;padding:10px 12px;border-radius:8px;background:#fdf6e8;border:1px solid #ecd9ad;color:#6b4a0c;font-size:13.5px;line-height:1.45}
+.lf-save{justify-content:flex-end;align-items:center;gap:12px;flex-wrap:wrap}
+.lf-saved{display:inline-flex;align-items:center;gap:6px;color:var(--brand);font-size:13.5px;font-weight:600}
+.lf-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.lf-bar .lf-copy{margin-left:auto}
+.lf-bar .lf-copy:disabled{background:#c9cfd5 !important;border-color:#c9cfd5 !important;color:#5d6873 !important;cursor:not-allowed;opacity:1}
+.lf-width{display:flex;align-items:center}
+.lf-copy-hint{margin:-4px 0 0;text-align:right}
+.lf-prev-wrap{display:flex;justify-content:center;background:var(--paper);border-radius:12px;padding:14px}
+.lf-prev-wrap.phone .ecm-prev{width:390px;max-width:100%}
+.lf-code{margin:0;max-height:460px;overflow:auto;white-space:pre-wrap;word-break:break-word;font:12.5px/1.55 "JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  background:#0f1720;color:#e6edf3;border-radius:12px;padding:16px}
+.lf-code code{color:inherit;background:none;font:inherit}
+@media (max-width:560px){.lf-bar .lf-copy{margin-left:0;width:100%}.lf-copy-hint{text-align:left}.crm-leadform .ecm-prev{height:820px}}
 /* 111. The CRM windows that start from which homeowner, the new-appointment
    choice, the welcome, and the website form's consent statement. */
 /* NOT .lead-pick: that is the 20px bulk-select checkbox on the Leads list,

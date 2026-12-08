@@ -34,7 +34,7 @@ const call = (path, who, acct, { method = "GET", body } = {}) => worker.default.
 }), env);
 const status = async (r) => [r.status, await r.json().catch(() => ({}))];
 
-const CRM = ["/api/appointments", "/api/sales-leads", "/api/sales-followups", "/api/crm-inbox", "/api/crm-settings",
+const CRM = ["/api/appointments", "/api/sales-leads", "/api/sales-followups", "/api/crm-inbox", "/api/crm-settings", "/api/crm-web-form",
   "/api/crm-templates", "/api/crm-sequences", "/api/crm-views", "/api/crm-commissions", "/api/estimate-branding", "/api/markets"];
 for (const p of CRM) {
   const [s, b] = await status(await call(p, "u_b", "acc_basic"));

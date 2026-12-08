@@ -432,6 +432,8 @@ export const api = {
   // 113. The rest of the CRM.
   crmSettings: () => request("/crm-settings"),
   saveCrmSettings: (body) => request("/crm-settings", { method: "PUT", body: JSON.stringify(body) }),
+  crmWebForm: () => request("/crm-web-form"),
+  saveCrmWebForm: (body) => request("/crm-web-form", { method: "PUT", body: JSON.stringify(body) }),
   putLeadMeta: (id, body) => request(`/sales-leads/${encodeURIComponent(id)}/meta`, { method: "PUT", body: JSON.stringify(body) }),
   crmViews: () => request("/crm-views"),
   saveCrmView: (body) => request("/crm-views", { method: "POST", body: JSON.stringify(body) }),
