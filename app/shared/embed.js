@@ -383,20 +383,13 @@ export function signInUrl(subdomain, { liveHost = false } = {}) {
   return `https://${APP_HOST}/`;
 }
 
-// The line under the sign-in button, read by the person about to press it. It
-// names who the login is for, in four words, so it fits under a nav link too.
-// `who` is the roster noun in the singular, so a property manager's reads
-// "Team & contractor login".
-export function signInNote(who = "subcontractor") {
-  const w = String(who || "subcontractor").trim().toLowerCase() || "subcontractor";
-  return `Team & ${w} login`;
-}
-
 export function signInButtonHtml({ subdomain, accountName, theme = null, liveHost = false, who = "subcontractor" } = {}) {
   const accent = hex(theme && theme.accent, EMBED_DEFAULT_ACCENT);
   const btnText = hex(theme && theme.btnText, EMBED_DEFAULT_BTN_TEXT);
   const href = esc(signInUrl(subdomain, { liveHost }));
-  const label = accountName ? `Sign in to ${esc(accountName)}` : "Sign in";
+  // "Sign in" and nothing else: the button sits on the account's own website,
+  // so whose sign-in it is goes without saying, and no line under it either.
+  const label = "Sign in";
   return `<!-- ${esc(accountName || "SubSub").replace(/-{2,}/g, "-")} sign-in button, from SubSub. Opens your own SubSub sign-in page. -->
 <div id="subsub-signin">
 <style>
@@ -406,10 +399,8 @@ export function signInButtonHtml({ subdomain, accountName, theme = null, liveHos
   border:0;min-height:44px;box-sizing:border-box}
 #subsub-signin .ss-signin:hover{background:${darken(accent)};color:${btnText}}
 #subsub-signin .ss-signin:focus-visible{outline:3px solid ${accent};outline-offset:3px}
-#subsub-signin .ss-signin-note{display:block;margin-top:6px;font-size:12px;opacity:.75}
 </style>
 <a class="ss-signin" href="${href}" target="_blank" rel="noopener">${label}</a>
-<span class="ss-signin-note">${esc(signInNote(who))}</span>
 </div>`;
 }
 

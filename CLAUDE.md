@@ -18691,6 +18691,14 @@ refactor.
   itself. `test:embed`, `test:crmchannels` and `test:loginlogo` pin each;
   dropping the default fails the sign-in check.
 
+- **THE PASTED SIGN-IN BUTTON SAYS "SIGN IN" AND NOTHING ELSE.** Asked for
+  as *"should just be Sign in, not sign in to company, this is implied"* and
+  *"remove team & subcontractor login"*. It sits on the account's own website,
+  so whose sign-in it is goes without saying. This reverses the label naming
+  the account and the line under it (`signInNote`, now deleted), in the
+  snippet and in the Branding preview. Code already pasted keeps the old words
+  until it is copied again. `test:embedplace` pins the plain label and no note.
+
 ## Working here
 
 - The app is `app/` (Vite + React, one large `App.tsx`), the API is

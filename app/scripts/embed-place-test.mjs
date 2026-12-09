@@ -205,30 +205,16 @@ try {
     t.ck("which opens the button's markup, under its own title",
       /subsub-signin/.test(vSign.got?.code || "") && /sign-in button/i.test(vSign.got?.title || ""),
       JSON.stringify(vSign.got).slice(0, 160));
-    // "Team & subcontractor login" tells the visitor who the button is for, at
-    // every width, and the in-app preview draws it too.
+    // The button says "Sign in" and nothing else: on the account's own website
+    // whose sign-in it is goes without saying, and no line sits under it.
     const sCode = vSign.got?.code || "";
-    t.ck("the sign-in note names who it is for, in the account's word",
-      /Team &amp; subcontractor login/.test(sCode) && !/who work with you/.test(sCode),
-      sCode.match(/ss-signin-note">[^<]*/)?.[0] || "");
-    const noteAt = async (width) => {
-      const p2 = await browser.newPage();
-      await p2.setViewport({ width, height: 800 });
-      await p2.setContent(`<!doctype html><html><head><meta name="viewport" content="width=device-width"></head><body>${sCode}</body></html>`);
-      const r = await p2.evaluate(() => {
-        const n = document.querySelector("#subsub-signin .ss-signin-note");
-        return n ? { display: getComputedStyle(n).display, text: n.innerText } : null;
-      });
-      await p2.close();
-      return r;
-    };
-    const wide = await noteAt(1024), narrow = await noteAt(390);
-    t.ck("under the button on a desktop it reads Team & subcontractor login",
-      wide?.display === "block" && wide.text === "Team & subcontractor login", JSON.stringify(wide));
-    t.ck("and on a phone too",
-      narrow?.display === "block" && narrow.text === "Team & subcontractor login", JSON.stringify(narrow));
-    const prevNote = await page.evaluate(() => document.querySelector(".embed-signin .signin-sample-note")?.innerText || "");
-    t.ck("the preview in the app draws the same line under the button", prevNote === "Team & subcontractor login", prevNote);
+    t.ck("the button's code says just Sign in",
+      />Sign in<\/a>/.test(sCode) && !/Sign in to/.test(sCode), sCode.match(/ss-signin"[^>]*>[^<]*/)?.[0] || "");
+    t.ck("with no line under it", !/ss-signin-note|login</.test(sCode));
+    const prev = await page.evaluate(() => ({
+      btn: document.querySelector(".embed-signin .signin-sample-btn")?.innerText || "",
+      note: !!document.querySelector(".embed-signin .signin-sample-note") }));
+    t.ck("the preview in the app draws the same plain button", prev.btn === "Sign in" && !prev.note, JSON.stringify(prev));
     const si = await signin(page);
     t.ck("and the sign-in button sits beside it", !!si, JSON.stringify(si));
     t.ck("which opens the live branded sign-in page", si?.link === "https://outerhome.subsub.work/", si?.link);

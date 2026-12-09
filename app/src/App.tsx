@@ -142,7 +142,7 @@ import { STAGES, STAGE_LABEL, STAGE_NOTE, isOurs } from "../shared/stuck.js";
 import { rankQuotes, quoteSpread, requestState, stateLabel, quotableSubs,
   MAX_INVITES } from "../shared/quotes.js";
 import { PACK_KINDS, inLink, SHARE_DAYS } from "../shared/docshare.js";
-import { applyFormHtml, applyLink, applyUrl, applyTargetOk, signInUrl, signInButtonHtml, signUpButtonHtml, signUpNote, signInNote, cleanHomeUrl, HOME_URL_MAX, leadFormHtml, leadFormSnippet, leadFormServiceIds, LEAD_FORM_SERVICES } from "../shared/embed.js";
+import { applyFormHtml, applyLink, applyUrl, applyTargetOk, signInUrl, signInButtonHtml, signUpButtonHtml, signUpNote, cleanHomeUrl, HOME_URL_MAX, leadFormHtml, leadFormSnippet, leadFormServiceIds, LEAD_FORM_SERVICES } from "../shared/embed.js";
 import { LOST_REASONS, lostReasonLabel, dollarsToCents, centsText, salesReport, OPT_OUT_TEXT, STOP_TEXT, TEMPLATE_VARS,
   fillTemplate, leadVars, unsubscribePathToken, TEMPLATE_CHANNELS, MAX_TEXT_TEMPLATE, webConsentText, consentWarnings, WEB_INTRO_DEFAULT, WEB_INTRO_MAX, WEB_CONSENT_MAX, WEB_THANKS_DEFAULT, WEB_THANKS_MAX,
   PERIODS, periodRange, periodStats, inPeriod, periodMonths } from "../shared/crmsales.js";
@@ -47408,8 +47408,7 @@ function EmbedSignIn({ subdomain, accountName, theme = null, liveHost = false, w
       <div className="embed-body">
         <div className="signin-sample" aria-hidden="true">
           <span className="signin-sample-btn" style={{ background: accent, color: btnText }}>
-            {accountName ? `${tt("Sign in to")} ${accountName}` : tt("Sign in")}</span>
-          <span className="signup-sample-note signin-sample-note">{signInNote(who)}</span>
+            {tt("Sign in")}</span>
         </div>
         <div className="embed-opt">
           <div className="embed-opt-h">
