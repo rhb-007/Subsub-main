@@ -18679,6 +18679,18 @@ refactor.
   (2), the consent record (1) and the loader ignoring saved settings (2).
   **Paste 120.**
 
+- **THE POWERED-BY TAG NAMES WHICH SIDE OF SUBSUB A PAGE IS: "SUBSUB | CRM"
+  ON THE LEAD FORM, "SUBSUB | WORKBENCH" ON THE SUBCONTRACTOR SIDE.** Asked for
+  in those words. `leadFormHtml` adds `| CRM` after the mark, `applyFormHtml`
+  adds `| Workbench`, and the app's `PoweredBy` takes `suffix`, defaulting to
+  Workbench, because every hosted page that uses it (sign-in, the sub sign-up,
+  invites, setting a password) is the Workbench side. The signed-in app's own
+  footer passes no suffix, since it is drawn in the CRM too. The rule is a 1px
+  bar in the text color. **Code already pasted keeps the old tag** until it is
+  copied again; the CRM form's loader is built per load, so it updates by
+  itself. `test:embed`, `test:crmchannels` and `test:loginlogo` pin each;
+  dropping the default fails the sign-in check.
+
 ## Working here
 
 - The app is `app/` (Vite + React, one large `App.tsx`), the API is

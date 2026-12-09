@@ -109,6 +109,10 @@ try {
   const html = leadFormHtml({ subdomain: "outerhome", accountName: "Outerhome", services: ["plumbing", "roofing", "nope"] });
   ck("the form offers the trades picked, and nothing that is not one", /value="plumbing"/.test(html) && /value="roofing"/.test(html)
     && !/value="nope"/.test(html) && !/value="siding"/.test(html));
+  {
+    const by = (/<a class="ss-by"[\s\S]*?<\/a>/.exec(html) || [""])[0];
+    ck("the lead form's Powered by tag says CRM", /ss-by-suffix">CRM</.test(by) && !/Workbench/.test(by));
+  }
   ck("with one consent box, unticked", (html.match(/name="consent/g) || []).length === 1 && /name="consent">/.test(html));
   ck("nothing picked is the four the form always had", /value="windows_doors"/.test(leadFormHtml({ subdomain: "x", accountName: "x", services: [] })));
 

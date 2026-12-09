@@ -9842,7 +9842,7 @@ export default function SubSub() {
             is guessing from the outside whether a deploy landed, which has
             cost more time than the changes themselves. */}
         <span className="ss-build" title="The version this browser is running">{__BUILD__}</span>
-        <PoweredBy className="ss-foot-by" height={13} />
+        <PoweredBy className="ss-foot-by" height={13} suffix="" />
       </footer>
     </div>
     </AppNav.Provider>
@@ -45129,12 +45129,16 @@ function SubSubLogo({ height = 16, mono = false }) {
 // application form, and a curious click halfway through filling one in
 // should not throw the form away. `noopener` and nothing more -- the
 // referrer is worth keeping, since it says which customer's page sent them.
-function PoweredBy({ height = 15, className = "" }) {
+// The suffix names the side of SubSub the page belongs to. Every hosted page
+// that uses this is the Workbench side (sign-in, the subcontractor sign-up,
+// invites); the CRM's own forms say CRM, in shared/embed.js.
+function PoweredBy({ height = 15, className = "", suffix = "Workbench" }) {
   return (
     <a className={`powered-by ${className}`} href="https://subsub.work/"
-      target="_blank" rel="noopener" aria-label="Powered by SubSub — visit subsub.work">
+      target="_blank" rel="noopener" aria-label={`Powered by SubSub${suffix ? " " + suffix : ""} — visit subsub.work`}>
       {/* mono, always: this lockup only ever appears on a customer's page. */}
       <span>Powered by</span><SubSubLogo height={height} mono />
+      {suffix && <><span className="pb-rule" aria-hidden="true" /><span className="pb-suffix">{suffix}</span></>}
     </a>
   );
 }
@@ -58249,6 +58253,8 @@ iframe.dv-frame{display:block}
 .wl-req-key{margin-top:14px;font-size:12px;opacity:.65;letter-spacing:.01em}
 .wl-req-key .req{margin:0;cursor:default}
 .wl-foot{margin-top:20px;font-size:12px;opacity:.5}
+.powered-by .pb-rule{display:block;width:1px;height:1.05em;background:currentColor;opacity:.45;flex:none}
+.powered-by .pb-suffix{font-weight:600;letter-spacing:.02em}
 .wl-done{text-align:center}
 .wl-done .wl-brand{justify-content:center}
 .wl-tick{color:var(--wl-accent);margin:6px 0 14px;display:flex;justify-content:center}

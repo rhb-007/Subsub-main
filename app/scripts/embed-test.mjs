@@ -54,6 +54,10 @@ console.log("\n-- it wears the account's own colours --");
     (css.match(/button\{[^}]*\}/i) || [""])[0]);
   t.ck("the focus ring matches", /outline:2px solid #B5442E/i.test(css));
   t.ck("and so does the confirmation tick", /ss-tick\{[^}]*background:#B5442E/i.test(css));
+  // Which side of SubSub this form belongs to: the subcontractor sign-up is
+  // the Workbench side, and the CRM's lead form says CRM (crm-channels-test).
+  const by = (/<a class="ss-by"[\s\S]*?<\/a>/.exec(html) || [""])[0];
+  t.ck("the Powered by tag says Workbench", /ss-by-suffix">Workbench</.test(by) && !/>CRM</.test(by), by.slice(-160));
 
   // Hover is computed, not stored: the editor asks for one accent, and a
   // second colour to maintain is a second colour to get wrong.

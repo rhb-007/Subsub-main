@@ -151,9 +151,10 @@ ${chips}
     <p class="ss-done-sig">&mdash; The ${esc(name)} team</p>
   </div>
   <a class="ss-by" href="https://subsub.work" target="_blank" rel="noopener"
-    aria-label="Powered by SubSub — visit subsub.work">
+    aria-label="Powered by SubSub Workbench — visit subsub.work">
     <span>Powered by</span>
 ${SUBSUB_MARK_SVG}
+    <span class="ss-by-rule" aria-hidden="true"></span><span class="ss-by-suffix">Workbench</span>
   </a>
 </div>
 <style>
@@ -218,6 +219,8 @@ ${SUBSUB_MARK_SVG}
   text-decoration:none}
 #subsub-apply .ss-by:hover{opacity:.9}
 #subsub-apply .ss-by svg{height:13px;width:auto;display:block;flex:none}
+#subsub-apply .ss-by-rule{display:block;width:1px;height:12px;background:currentColor;opacity:.45;flex:none}
+#subsub-apply .ss-by-suffix{font-weight:600;letter-spacing:.02em}
 </style>
 <script>
 (function () {
@@ -563,9 +566,10 @@ export function leadFormParts({ subdomain, accountName, theme = null, apiOrigin 
     <p class="ss-done-sig">&mdash; The ${name} team</p>
   </div>
   <a class="ss-by" href="https://subsub.work" target="_blank" rel="noopener"
-    aria-label="Powered by SubSub — visit subsub.work">
+    aria-label="Powered by SubSub CRM — visit subsub.work">
     <span>Powered by</span>
 ${SUBSUB_MARK_SVG}
+    <span class="ss-by-rule" aria-hidden="true"></span><span class="ss-by-suffix">CRM</span>
   </a>
 </div>`;
   const css = `#subsub-lead{container-type:inline-size;width:100%;max-width:560px;box-sizing:border-box;font:inherit;color:inherit;text-align:left}
@@ -629,6 +633,8 @@ ${SUBSUB_MARK_SVG}
   margin:16px 0 0;font-size:11.5px;opacity:.55;color:inherit;text-decoration:none}
 #subsub-lead .ss-by:hover{opacity:.9}
 #subsub-lead .ss-by svg{height:13px;width:auto;display:block;flex:none}
+#subsub-lead .ss-by-rule{display:block;width:1px;height:12px;background:currentColor;opacity:.45;flex:none}
+#subsub-lead .ss-by-suffix{font-weight:600;letter-spacing:.02em}
 @container (max-width:420px){
   #subsub-lead .ss-row{flex-direction:column}
   #subsub-lead .ss-row > .ss-f,#subsub-lead .ss-row > .ss-short{flex:1 1 auto}

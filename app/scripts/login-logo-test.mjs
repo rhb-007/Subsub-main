@@ -65,6 +65,11 @@ try {
   t.ck("a company's page shows its own name", /Cascade Management/.test(c.h1) && c.h1Visible === true, JSON.stringify(c));
   t.ck("and not SubSub's stacked logo", c.stacked === false, JSON.stringify(c));
   t.ck("a company's sign-in card is square-cornered too", c.radius <= 3, String(c.radius));
+  // The subcontractor-facing pages are SubSub's Workbench side, and the tag says so.
+  const by = await page.evaluate(() => { const a = document.querySelector(".login-foot .powered-by");
+    const r = a?.querySelector(".pb-rule")?.getBoundingClientRect();
+    return a ? { text: a.innerText.replace(/\s+/g, " ").trim(), rule: r ? Math.round(r.height) : 0 } : null; });
+  t.ck("a company's sign-in page says Powered by SubSub | Workbench", /Workbench$/.test(by?.text || "") && by.rule > 0, JSON.stringify(by));
   await ctx.close();
 } finally {
   await browser.close(); web.close(); api.close();
