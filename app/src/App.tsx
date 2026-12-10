@@ -26566,7 +26566,7 @@ function AccountView({ crmOn = true, me, users, subs, jobs, brand, plan, role, c
             ["applyTitle", "Application form", defaultTitles(b.name).apply],
           ].map(([key, label, fallback]) => (
             <label key={key} className="fld">{label}
-              <span className="fld-note">{stripSuffix(th[key]) ? tt("yours") : tt("from your company name")}</span>
+              {!stripSuffix(th[key]) && <span className="fld-note">{tt("from your company name")}</span>}
               <div className="subdomain-row">
                 <input value={titleBox(th[key] || "")} maxLength={TITLE_MAX}
                   placeholder={fallback}
@@ -26586,7 +26586,7 @@ function AccountView({ crmOn = true, me, users, subs, jobs, brand, plan, role, c
               itself goes in front, so a row of open tabs still says which is
               Jobs and which is the roster. */}
           <label className="fld" data-app-title>{tt("Signed-in pages")}
-            <span className="fld-note">{stripSuffix(th.appTitle) ? tt("yours") : tt("from your company name")}</span>
+            {!stripSuffix(th.appTitle) && <span className="fld-note">{tt("from your company name")}</span>}
             <div className="subdomain-row">
               <input value={titleBox(th.appTitle || "")} maxLength={TITLE_MAX}
                 placeholder={defaultAppTitle(b.name)}

@@ -980,7 +980,6 @@ export default {
   "Custom mark": "Logotipo propio",
   "Default roof mark": "Logotipo de techo predeterminado",
   "Initials": "Iniciales",
-  "yours": "suyo",
   "from your company name": "del nombre de su empresa",
   "your": "su",
   "Save branding": "Guardar marca",
