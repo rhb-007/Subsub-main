@@ -124,6 +124,19 @@ const GROUPS = [
       + "nothing is silently dropped -- the send is reported as not configured.",
   },
   {
+    id: "messenger", label: "Facebook Messenger into the CRM (Meta app)",
+    vars: ["META_APP_SECRET", "META_VERIFY_TOKEN"],
+    matters: "Messages to an account's Facebook Page arriving in its CRM Inbox. The app secret checks "
+      + "Meta's signature on each delivery, and the verify token is what Meta is given when the webhook "
+      + "is subscribed. Unset, the Messenger channel cannot be switched on. Texts and WhatsApp use the "
+      + "Twilio settings above.",
+  },
+  {
+    id: "messenger-version", label: "Facebook Graph API version (only to override)",
+    vars: ["META_GRAPH_VERSION"],
+    matters: "Which Graph API version replies are sent through. Unset is v24.0.",
+  },
+  {
     id: "hostnames", label: "Branded addresses (Cloudflare)",
     vars: ["CF_API_TOKEN", "CF_ACCOUNT_ID", "CF_ZONE_ID", "CF_PAGES_PROJECT"],
     matters: "Provisioning a Scale account's own address. Unset, nothing is provisioned and "

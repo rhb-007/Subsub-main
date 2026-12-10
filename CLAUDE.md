@@ -19817,6 +19817,66 @@ refactor.
   the hidden filter dropped, a teammate allowed to delete, and Delete taken
   off the other side's messages. **Paste 103** before the second kind works.
 
+- **A CALL, A TEXT, MESSENGER AND WHATSAPP ON THE ACCOUNT'S WEBSITE, WITH
+  HOURS, AND THE MESSAGES ANSWERED FROM THE CRM INBOX.** Asked for with
+  Outerhome's mobile menu on screen: *Talk to us*, *Text message*, *Messenger*,
+  *WhatsApp*, under *Available 24/7/365*, each "sending into the CRM inbox so
+  the user can respond", plus availability hours in settings. Migration 121
+  (`contact_channels`, `lead_handles`, `channel_inbound`),
+  `app/shared/contactchannels.js`, CRM -> Setup -> **Channels** (admin or pm,
+  Scale).
+  - **What each one is.** *Talk to us* is a `tel:` link to a number the
+    account picks; SubSub has no telephony, so calls are not recorded. A
+    **text** and **WhatsApp** go to a number (or WhatsApp sender) on
+    SubSub's Twilio account; saving the text number looks it up and points its
+    `SmsUrl` at `/api/inbound/twilio`, and a number SubSub's account does not
+    own is said by name (`not_our_number`) with Try again. WhatsApp's webhook
+    is set in Twilio by hand, and the screen shows the address. **Messenger**
+    is the account's Facebook Page connected to SubSub's Meta app with a Page
+    access token, stored sealed with `INTEGRATION_SECRET_KEY` and never sent
+    back.
+  - **Inbound.** Twilio's signature is checked by the SDK's own rule (the URL,
+    then every parameter sorted by name; SHA-1 unless the settings header says
+    SHA-256), read from `twilio` 6.4.0. Messenger's is `X-Hub-Signature-256`
+    over the raw body with `META_APP_SECRET`, and the GET handshake answers
+    the challenge only for `META_VERIFY_TOKEN`. Both are on the public
+    exemption list because the signature is the whole of the authentication.
+    The account is found by the number or Page the message was sent **to**
+    (unique indexes, so one answers for one account; a second account
+    saving it gets `in_use`). The sender becomes a lead the first time
+    (source Text message, WhatsApp or Facebook Messenger, named from the
+    Page's profile lookup on Messenger), is remembered in `lead_handles`, and
+    a provider id seen twice is recorded once. The office (or the lead's
+    owner) gets `channel_message`, at most once a conversation in 30 minutes.
+    Media arrives as **links in the body**, not stored files.
+  - **Hours** are per day in a US time zone, or open 24/7. Outside them an
+    **away reply** goes once per conversation every 12 hours, from the
+    channel it came in on, never over a STOP or Do not contact. The website
+    works out *Available now* / *Away now, back tomorrow at 8 AM* in the
+    visitor's browser at load, and can hide the call button while away.
+  - **Replying** is `POST /api/sales-leads/:id/channel-reply` (every CRM
+    seat, narrowed for a sales manager like everything else), from *Reply by
+    text* / *on WhatsApp* / *on Messenger* buttons in the Inbox and on the
+    lead's Contact tab. `replyBlock` is the one rule: the channel on, a
+    conversation on it, no STOP after their last START (a STOP also writes
+    their texts consent to no), not Do not contact, and **within 24 hours of
+    their last message on WhatsApp and Messenger**. A refused send is kept,
+    marked *Didn't send*. **Texts and WhatsApp go through `sendAccountSms`**
+    and count toward the account's texts, so the one-door rule holds.
+  - **The website** pastes `<div id="subsub-contact">` and a script from
+    `/api/public/contact/<sub>.js`, built from the saved settings per load
+    like the lead form, in the host page's font and colors.
+  - `test:channels` (61) and `test:channelsui` (23); four server and two UI
+    mutations fire. Three stale suites were fixed on the way:
+    `test:smsquota`'s emergency pattern, `test:crmsellingui`'s pre-loader
+    form check, and `test:crmpagesui`'s tab count.
+  - **Not verified here:** a live Twilio, WhatsApp or Meta round trip, and the
+    Graph version (`v24.0`, overridable with `META_GRAPH_VERSION`): Meta's
+    and Twilio's sites are blocked from this environment. **Set
+    `META_APP_SECRET` and `META_VERIFY_TOKEN`, subscribe the Meta app's
+    webhook to `https://api.subsub.work/api/inbound/messenger`, and paste
+    121** before any of it works.
+
 ## Working here`. A rename inside one function is scoped to that
   function's line range, and the diff is read back afterwards.
 

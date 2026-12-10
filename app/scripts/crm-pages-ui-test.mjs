@@ -306,7 +306,7 @@ try {
       scrolls: nav ? nav.scrollWidth > nav.clientWidth : false, pageWide: document.documentElement.scrollWidth,
       head: document.querySelector("[data-setup-head]")?.innerText || "", how: document.querySelectorAll("[data-seq-how] li").length };
   });
-  t.ck("on a phone the setup tabs are one row", tabs.n === 7 && tabs.tops === 1 && tabs.maxH <= 48, JSON.stringify(tabs));
+  t.ck("on a phone the setup tabs are one row", tabs.n === 8 && tabs.tops === 1 && tabs.maxH <= 48, JSON.stringify(tabs));
   t.ck("that scrolls inside itself rather than off the page", tabs.scrolls && tabs.navRight <= 390 && tabs.pageWide <= 390, JSON.stringify(tabs));
   t.ck("the tab's header says what it is in one line", /^Sequences\s+Timed steps/.test(tabs.head), tabs.head);
   t.ck("and how a sequence works is three short lines", tabs.how === 3, JSON.stringify(tabs));

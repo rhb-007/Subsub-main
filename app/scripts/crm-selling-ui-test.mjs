@@ -237,7 +237,9 @@ try {
   await page.evaluate(() => [...document.querySelectorAll("[data-lead-form-embed] .seg-tabs button")].find((b) => /code/i.test(b.innerText))?.click());
   await wait(200);
   const code = await page.evaluate(() => document.querySelector("[data-lead-form-code]")?.innerText || "");
-  t.ck("the website form posts to this account", /\/api\/public\/lead\/outerhome/.test(code) && /may contact me about my project by call, text and email/.test(code), code.slice(0, 120));
+  // 120. What is pasted is the loader for this account; the form it builds
+  // (and the address it posts to) comes from the server each time.
+  t.ck("the website form loads this account's form", /\/api\/public\/lead-form\/outerhome\.js/.test(code), code.slice(0, 160));
   t.ck("and nothing crashed", crashes.length === 0, crashes.join(" | "));
   await ctx.close();
 

@@ -414,6 +414,11 @@ export const api = {
   patchLead: (id, body) => request(`/sales-leads/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) }),
   // 109. Contacting a lead, and the CRM Inbox.
   leadMessages: (id) => request(`/sales-leads/${encodeURIComponent(id)}/messages`),
+  // 121. Answering a text, WhatsApp or Messenger message, and the channels.
+  channelReply: (id, body) => request(`/sales-leads/${encodeURIComponent(id)}/channel-reply`, { method: "POST", body: JSON.stringify(body) }),
+  crmChannels: () => request("/crm-channels"),
+  saveCrmChannels: (body) => request("/crm-channels", { method: "PUT", body: JSON.stringify(body) }),
+  connectTextNumber: () => request("/crm-channels/text/connect", { method: "POST" }),
   sendLeadMessage: (id, body) => request(`/sales-leads/${encodeURIComponent(id)}/messages`, { method: "POST", body: JSON.stringify(body) }),
   patchLeadMessage: (id, mid, body) => request(`/sales-leads/${encodeURIComponent(id)}/messages/${encodeURIComponent(mid)}`, { method: "PATCH", body: JSON.stringify(body) }),
   putLeadConsent: (id, consent) => request(`/sales-leads/${encodeURIComponent(id)}/consent`, { method: "PUT", body: JSON.stringify({ consent }) }),

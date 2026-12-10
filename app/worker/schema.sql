@@ -3328,3 +3328,38 @@ CREATE TABLE IF NOT EXISTS web_consent_texts (
   first_seen  TEXT NOT NULL,
   PRIMARY KEY (account_id, hash)
 );
+
+-- 121. Contact channels (see migrations/121_contact_channels.sql).
+CREATE TABLE IF NOT EXISTS contact_channels (
+  account_id          TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+  settings            TEXT NOT NULL DEFAULT '{}',
+  text_number         TEXT,
+  whatsapp_number     TEXT,
+  messenger_page_id   TEXT,
+  messenger_token_enc TEXT,
+  text_hook_at        TEXT,
+  text_hook_error     TEXT,
+  updated_by          TEXT,
+  updated_at          TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_contact_channels_text ON contact_channels(text_number) WHERE text_number IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS ux_contact_channels_whatsapp ON contact_channels(whatsapp_number) WHERE whatsapp_number IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS ux_contact_channels_page ON contact_channels(messenger_page_id) WHERE messenger_page_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS lead_handles (
+  account_id  TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  channel     TEXT NOT NULL,
+  handle      TEXT NOT NULL,
+  lead_id     TEXT NOT NULL REFERENCES sales_leads(id) ON DELETE CASCADE,
+  created_at  TEXT NOT NULL,
+  PRIMARY KEY (account_id, channel, handle)
+);
+CREATE INDEX IF NOT EXISTS ix_lead_handles_lead ON lead_handles(lead_id);
+
+CREATE TABLE IF NOT EXISTS channel_inbound (
+  provider_id      TEXT PRIMARY KEY,
+  account_id       TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  lead_message_id  TEXT,
+  received_at      TEXT NOT NULL
+);
+

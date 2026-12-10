@@ -1694,6 +1694,18 @@ ${link}`;
   return { subject: `New website lead: ${who || "a homeowner"}`, text, html: textToHtml(text, link) };
 }
 
+// 121. A text, WhatsApp or Messenger message from a homeowner, arrived in the
+// CRM Inbox. Said once per conversation in 30 minutes, not per message.
+function channelMessageEmailRaw({ firstName, who, channel, message, link, isNew = false }) {
+  const text = `Hi ${firstName || "there"},
+
+${who || "Somebody"} sent you a ${channel || "message"}${isNew ? ". They're new, so they're in your CRM as a lead now" : ""}:
+${message ? `\n"${String(message).slice(0, 300)}"\n` : ""}
+Reply from your CRM Inbox:
+${link}`;
+  return { subject: `New ${channel || "message"} from ${who || "a homeowner"}`, text, html: textToHtml(text, link) };
+}
+
 // 113. An estimate (called a proposal before 114) the homeowner opens and
 // signs from a link. The keys keep the old word; the words say estimate.
 function proposalSentEmailRaw({ firstName, account, title, total, link, expires, senderName }) {
@@ -1841,6 +1853,7 @@ function notice(key, fn) {
 export const rosterJoinedEmail = notice("roster_joined", rosterJoinedEmailRaw);
 export const appointmentBookedEmail = notice("appointment_booked", appointmentBookedEmailRaw);
 export const websiteLeadEmail = notice("website_lead", websiteLeadEmailRaw);
+export const channelMessageEmail = notice("channel_message", channelMessageEmailRaw);
 export const appointmentAssignedEmail = notice("appointment_assigned", appointmentAssignedEmailRaw);
 export const followUpAssignedEmail = notice("followup_assigned", followUpAssignedEmailRaw);
 export const followUpDueEmail = notice("followup_due", followUpDueEmailRaw);

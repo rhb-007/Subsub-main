@@ -44,6 +44,7 @@ import {
   PhoneOutgoing, Mic, CalendarClock, Briefcase, Tag, FileSignature, GitMerge, Bookmark,
   Shuffle, Percent, SlidersHorizontal, Image as ImageIcon, Server,
   CalendarPlus, CalendarDays, GripVertical, Workflow, Hourglass, Flag, ChevronUp,
+  MessageCircle, MessagesSquare,
 } from "lucide-react";
 import { api, getAuth, setAuth, clearAuth, clearStoredAuth, hasStoredAuth, logoUrl, API_BASE, IMPERSONATION_LAPSED } from "./lib/api";
 import { EVENT_KINDS, eventKindLabel, validEvent, eventErrText, eventWhenText, EVENT_RESPONSE_WORDS } from "../shared/crewevents.js";
@@ -142,6 +143,8 @@ import { STAGES, STAGE_LABEL, STAGE_NOTE, isOurs } from "../shared/stuck.js";
 import { rankQuotes, quoteSpread, requestState, stateLabel, quotableSubs,
   MAX_INVITES } from "../shared/quotes.js";
 import { PACK_KINDS, inLink, SHARE_DAYS } from "../shared/docshare.js";
+import { CONTACT_CHANNELS, REPLY_BLOCK_TEXT, MAX_REPLY_BODY, DAY_IDS, DAY_LABELS, US_TIMEZONES, availabilityText,
+  hoursSummary, contactWidgetParts, defaultChannelSettings, MAX_AWAY, DEFAULT_AWAY } from "../shared/contactchannels.js";
 import { applyFormHtml, applyLink, applyUrl, applyTargetOk, signInUrl, signInButtonHtml, signUpButtonHtml, signUpNote, cleanHomeUrl, HOME_URL_MAX, leadFormHtml, leadFormSnippet, leadFormServiceIds, LEAD_FORM_SERVICES } from "../shared/embed.js";
 import { LOST_REASONS, lostReasonLabel, dollarsToCents, centsText, salesReport, OPT_OUT_TEXT, STOP_TEXT, TEMPLATE_VARS,
   fillTemplate, leadVars, unsubscribePathToken, TEMPLATE_CHANNELS, MAX_TEXT_TEMPLATE, webConsentText, consentWarnings, WEB_INTRO_DEFAULT, WEB_INTRO_MAX, WEB_CONSENT_MAX, WEB_THANKS_DEFAULT, WEB_THANKS_MAX,
@@ -32461,6 +32464,7 @@ function LeadDetailTabs({ lead, tab, onTab: setTab, startMode = "", accountName,
 function leadContactErrText(e) {
   const code = e?.body?.error;
   if (BLOCK_TEXT[code]) return BLOCK_TEXT[code];
+  if (REPLY_BLOCK_TEXT[code]) return REPLY_BLOCK_TEXT[code];
   if (OPT_OUT_TEXT[code]) return OPT_OUT_TEXT[code];
   if (code === "already_on_sequence") return "They're already on a sequence. Stop it first.";
   if (code === "sequence_off") return "That sequence is turned off.";
@@ -32477,7 +32481,8 @@ function leadContactErrText(e) {
   return `That didn't go through (${code || e.status}). Try again.`;
 }
 
-const LEAD_CH_ICONS = { email: Mail, text: MessageSquareText, mail: Printer, call: PhoneCall, note: StickyNote };
+const LEAD_CH_ICONS = { email: Mail, text: MessageSquareText, mail: Printer, call: PhoneCall, note: StickyNote,
+  whatsapp: MessageCircle, messenger: MessagesSquare };
 
 // 109. One contact with a lead, as a row: the kind, which way it went, when,
 // who, what it said and how it stands.
@@ -32715,6 +32720,60 @@ function LeadContact({ lead, accountName = "", onContacted, onConsent, role = "a
   const blockedNotes = ["email", "text", "mail"].filter((ch) => blocks[ch]).map((ch) => (
     <li key={ch} data-contact-block={ch}><b>{LEAD_CHANNELS[ch].label}:</b> {CONTACT_BLOCK_TEXT[blocks[ch]]}</li>
   ));
+  // 121. The channels they wrote in on, answered from here through the
+  // account's own number or Page. Each says why when it cannot be answered.
+  const replies = d.replies || {};
+  const replyChs = ["text", "whatsapp", "messenger"].filter((ch) => replies[ch]);
+  const replyLabel = { text: "Reply by text", whatsapp: "Reply on WhatsApp", messenger: "Reply on Messenger" };
+  const replyBtns = replyChs.map((ch) => {
+    const Icon = LEAD_CH_ICONS[ch];
+    const blk = replies[ch].block;
+    return (
+      <button type="button" key={`reply_${ch}`} className={`btn-solid lc-btn lc-reply-btn ${mode === `reply_${ch}` ? "on" : ""}`}
+        data-reply-channel={ch} disabled={!!blk} title={blk ? REPLY_BLOCK_TEXT[blk] : ""}
+        onClick={() => { setMode(`reply_${ch}`); setErr(null); setFlash(""); setF({ body: "" }); }}>
+        <Icon size={15} /> {replyLabel[ch]}</button>
+    );
+  });
+  const replyBlocked = replyChs.filter((ch) => replies[ch].block).map((ch) => (
+    <li key={`r_${ch}`} data-reply-block={ch}><b>{LEAD_CHANNELS[ch].label}:</b> {REPLY_BLOCK_TEXT[replies[ch].block] || replies[ch].block}</li>
+  ));
+  const replyCh = mode.startsWith("reply_") ? mode.slice(6) : null;
+  const windowEnd = replyCh && replies[replyCh]?.windowEndsAt
+    ? new Date(replies[replyCh].windowEndsAt).toLocaleString(uiLocale(), { weekday: "short", hour: "numeric", minute: "2-digit" }) : null;
+  const sendReply = async () => {
+    setBusy(true); setErr(null);
+    try {
+      const r = await api.channelReply(lead.id, { channel: replyCh, body: f.body });
+      setD((x) => ({ ...(x || {}), messages: [r.message, ...((x?.messages) || [])] }));
+      setMode("");
+      setFlash(`Sent to ${name} on ${LEAD_CHANNELS[replyCh].label}.`);
+      onContacted?.();
+    } catch (e) {
+      // A send the provider refused is still on the record, marked so.
+      if (e?.body?.message) {
+        setD((x) => ({ ...(x || {}), messages: [e.body.message, ...((x?.messages) || [])] }));
+        setMode("");
+        setFlash(`Saved, but it didn't send${e.body.sent?.detail ? `: ${e.body.sent.detail}` : "."}`);
+      } else setErr(e);
+    } finally { setBusy(false); }
+  };
+  const replyEl = replyCh && (
+    <div className="lc-form appt-sec" data-compose={`reply-${replyCh}`}>
+      <h4>{replyLabel[replyCh]}</h4>
+      <p className="note" data-reply-note>
+        {replyCh === "text" ? `Sent from your text number to ${formatPhone(lead.phone || replies.text?.to)}. It counts toward your account's texts.`
+          : replyCh === "whatsapp" ? `Sent from your WhatsApp number.${windowEnd ? ` WhatsApp takes a reply until ${windowEnd}, 24 hours after their last message.` : ""}`
+          : `Sent through your Facebook Page.${windowEnd ? ` Messenger takes a reply until ${windowEnd}, 24 hours after their last message.` : ""}`}
+      </p>
+      <label className="fld">Message<textarea rows={4} maxLength={MAX_REPLY_BODY} value={f.body || ""} onChange={(e) => setF({ ...f, body: e.target.value })} data-reply-body /></label>
+      <div className="form-actions">
+        <button className="btn-ghost" onClick={() => setMode("")}>Cancel</button>
+        <button className="btn-solid" data-send-reply disabled={busy || !f.body?.trim()} onClick={sendReply}>
+          <Send size={15} /> {busy ? "Sending…" : "Send"}</button>
+      </div>
+    </div>
+  );
   const reachEl = (<>
       <section className="appt-sec lc-reach">
       <h4>Reach {lead.firstName || "them"}</h4>
@@ -32730,6 +32789,7 @@ function LeadContact({ lead, accountName = "", onContacted, onConsent, role = "a
       <LeadDncControl lead={lead} optOut={d.optOut} role={role}
         onChanged={(optOut) => { setD((x) => ({ ...x, optOut })); load(); onContacted?.(); }} />
       <div className="lc-btns" role="group" aria-label="Contact them">
+        {replyBtns}
         {btn("email", "Email", Mail, blocks.email)}
         {btn("text", "Text", MessageSquareText, blocks.text)}
         {btn("mail", "Letter", Printer, blocks.mail)}
@@ -32737,8 +32797,9 @@ function LeadContact({ lead, accountName = "", onContacted, onConsent, role = "a
         {btn("textin", "Log a text they sent", MessageSquareText, null)}
         {btn("note", "Note", StickyNote, null)}
       </div>
-      {blockedNotes.length > 0 && <ul className="lc-blocked">{blockedNotes}</ul>}
+      {(blockedNotes.length > 0 || replyBlocked.length > 0) && <ul className="lc-blocked">{replyBlocked}{blockedNotes}</ul>}
       {flash && <p className="appt-flash" role="status">{flash}</p>}
+      {replyEl}
       </section>
 
   </>);
@@ -32872,6 +32933,7 @@ function LeadContact({ lead, accountName = "", onContacted, onConsent, role = "a
         <LeadThread messages={d.messages || []} onMailed={markMailed} name={name} />
         <section className="lc-reply" data-lc-reply>
           <div className="lc-btns" role="group" aria-label="Contact them">
+            {replyBtns}
             {btn("email", "Email", Mail, blocks.email)}
             {btn("text", "Text", MessageSquareText, blocks.text)}
             {btn("mail", "Letter", Printer, blocks.mail)}
@@ -32879,8 +32941,9 @@ function LeadContact({ lead, accountName = "", onContacted, onConsent, role = "a
             {btn("textin", "Log a text they sent", MessageSquareText, null)}
             {btn("note", "Note", StickyNote, null)}
           </div>
-          {blockedNotes.length > 0 && <ul className="lc-blocked">{blockedNotes}</ul>}
+          {(blockedNotes.length > 0 || replyBlocked.length > 0) && <ul className="lc-blocked">{replyBlocked}{blockedNotes}</ul>}
           {flash && <p className="appt-flash" role="status" data-lc-flash>{flash}</p>}
+          {replyEl}
           {composeEl}
           {err && <p className="form-err" role="alert">{leadContactErrText(err)}</p>}
         </section>
@@ -33620,6 +33683,7 @@ const SETUP_TABS = [
   ["templates", "Templates", FileText, "Saved words for emails, texts and letters."],
   ["sequences", "Sequences", ListChecks, "Timed steps that run after you put a lead on one."],
   ["form", "Website form", Globe, "An estimate request form for your own website."],
+  ["channels", "Channels", MessagesSquare, "Call, text, Messenger and WhatsApp on your website, and your hours."],
   ["routing", "Routing", Shuffle, "Who gets a new lead that nobody has claimed."],
   ["aftercare", "Reviews", Star, "Review requests and repeat-work reminders after a job."],
   ["commission", "Commission", Percent, "Each sales manager's share of what they sell."],
@@ -33652,6 +33716,7 @@ function CrmSetup({ lib, onReload, subdomain, accountName, theme, owners = [] })
         {tab === "templates" && <CrmTemplates lib={lib} onReload={onReload} accountName={accountName} />}
         {tab === "sequences" && <CrmSequences lib={lib} onReload={onReload} />}
         {tab === "form" && <LeadFormEmbed subdomain={subdomain} accountName={accountName} theme={theme} />}
+        {tab === "channels" && <CrmChannels subdomain={subdomain} />}
         {["routing", "aftercare", "commission", "fields"].includes(tab) && <CrmPlusSetup tab={tab} owners={owners} />}
       </div>
     </div>
@@ -34047,6 +34112,221 @@ const webFormErrText = (e) => {
   if (!e?.status) return "Couldn't reach SubSub just now. Check the connection and try again.";
   return `That didn't save (${code || e.status}). Try again.`;
 };
+// 121. CRM, Setup, Channels: a call, a text, Messenger and WhatsApp on the
+// account's website, the hours somebody is there, and the away reply. The
+// messages arrive in the CRM Inbox and are answered there.
+// shared/contactchannels.js holds the rules.
+const CHANNEL_ERR = {
+  number_required: "Add the number before switching it on.",
+  bad_number: "Use a 10-digit US number.",
+  page_id_required: "Add the Page ID before switching Messenger on.",
+  bad_page_id: "A Page ID is digits only. It's under your Page's About, Page transparency.",
+  bad_page_name: "Use the Page's username, as in facebook.com/username.",
+  token_required: "Paste the Page access token before switching Messenger on.",
+  bad_token: "That doesn't look like a Page access token.",
+  closes_before_opens: "A day has to close after it opens.",
+  bad_time: "Use a time like 08:00.",
+  bad_timezone: "Pick a time zone.",
+  away_too_long: `The away reply can be ${MAX_AWAY} characters at most.`,
+  in_use: "Another SubSub account already uses that number or Page.",
+  not_configured: "That needs a setting SubSub hasn't been given yet. Ask SubSub support.",
+};
+function channelsErrText(e) {
+  const code = e?.body?.error;
+  if (CHANNEL_ERR[code]) return CHANNEL_ERR[code];
+  if (code === "migration_needed") return `Channels aren't set up on this database yet. Run migration ${e.body.migration || "121_contact_channels"}.`;
+  if (code === "office_only" || e?.status === 403) return "Only an admin or project manager can change these.";
+  if (!e?.status) return "Couldn't reach SubSub just now. Check the connection and try again.";
+  return `That didn't save (${code || e.status}). Try again.`;
+}
+const hookText = (h) => {
+  if (!h) return "";
+  if (/not_our_number/.test(h)) return "That number isn't on SubSub's Twilio account, so texts to it can't reach you. Ask SubSub support for a number.";
+  if (/not_configured/.test(h)) return "Texting isn't set up on SubSub yet.";
+  return `Couldn't point the number at SubSub: ${h}`;
+};
+
+function CrmChannels({ subdomain }) {
+  const [st, setSt] = useState(null);
+  const [s, setS] = useState(null);
+  const [token, setToken] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  const [msg, setMsg] = useState("");
+  const [loadErr, setLoadErr] = useState(null);
+  const [view, setView] = useState("preview");
+  const [bg, setBg] = useState("dark");
+  const [copied, setCopied] = useState("");
+  const load = async () => {
+    try { const r = await api.crmChannels(); setSt(r); setS(r.settings); setLoadErr(null); }
+    catch (e) { setLoadErr(e); }
+  };
+  useEffect(() => { load(); }, []);
+  if (loadErr) return <p className="form-err" role="alert">{channelsErrText(loadErr)} <button className="link-btn" onClick={load}>Try again</button></p>;
+  if (!st || !s) return <p className="note">Loading…</p>;
+  const dirty = JSON.stringify(s) !== JSON.stringify(st.settings) || !!token.trim();
+  const set = (path, v) => setS((x) => {
+    const next = JSON.parse(JSON.stringify(x));
+    const keys = path.split(".");
+    let o = next;
+    for (const k of keys.slice(0, -1)) o = o[k] = o[k] ?? {};
+    o[keys[keys.length - 1]] = v;
+    return next;
+  });
+  const save = async (extra = {}) => {
+    setBusy(true); setErr(null); setMsg("");
+    try {
+      const r = await api.saveCrmChannels({ settings: s, ...(token.trim() ? { messengerToken: token.trim() } : {}), ...extra });
+      setSt(r); setS(r.settings); setToken("");
+      setMsg("Saved. Your website shows it within five minutes.");
+    } catch (e) { setErr(e); }
+    finally { setBusy(false); }
+  };
+  const reconnect = async () => {
+    setBusy(true); setErr(null);
+    try { const r = await api.connectTextNumber(); setSt(r); }
+    catch (e) { setErr(e); }
+    finally { setBusy(false); }
+  };
+  const parts = contactWidgetParts(s);
+  const status = availabilityText(s.hours);
+  const previewHtml = parts ? `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{margin:0;padding:28px 24px;font:15px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;${bg === "dark" ? "color:#f2f2f2;background:#121212" : "color:#16241d;background:#fff"}}</style>
+<style>${parts.css}</style></head><body>${parts.markup.replace('<span class="ssc-avail"></span>', `<span class="ssc-avail">${status}</span>`)
+    .replace('class="ssc"', `class="ssc${status.startsWith("Away") ? " ssc-away" : ""}"`)}</body></html>` : "";
+  const snippet = st.snippet || "";
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(snippet); setCopied("yes"); setTimeout(() => setCopied(""), 2200); }
+    catch { setCopied("no"); setTimeout(() => setCopied(""), 3000); }
+  };
+  const tog = (path, label, on, extraProps = {}) => (
+    <label className="fld-check"><input type="checkbox" checked={!!on} onChange={(e) => set(path, e.target.checked)} {...extraProps} /> {label}</label>
+  );
+  return (
+    <div className="crm-leadform crm-channels" data-crm-channels>
+      <p className="note">The ways a homeowner reaches you from your website. Texts, WhatsApp and Messenger messages land in your CRM Inbox, and you answer them there.</p>
+      {st.ready === false && <p className="lf-warn" role="status">Channels aren't set up on this database yet. Run migration {st.migration}.</p>}
+
+      <section className="lf-step" data-ch-step="hours">
+        <h4 className="lf-step-h"><span className="lf-step-n">1</span>When someone's there</h4>
+        {tog("hours.always", "Open 24 hours, 7 days a week", s.hours.always, { "data-ch-always": "" })}
+        {!s.hours.always && (<>
+          <label className="fld"><span>Time zone</span>
+            <select value={s.hours.tz} onChange={(e) => set("hours.tz", e.target.value)} data-ch-tz>
+              {US_TIMEZONES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+            </select></label>
+          <div className="ch-days" data-ch-days>
+            {DAY_IDS.map((id) => {
+              const d = s.hours.days[id];
+              return (
+                <div key={id} className={`ch-day ${d ? "" : "closed"}`} data-ch-day={id}>
+                  <label className="fld-check ch-day-name"><input type="checkbox" checked={!!d}
+                    onChange={(e) => set(`hours.days.${id}`, e.target.checked ? { open: "08:00", close: "17:00" } : null)} /> {DAY_LABELS[id]}</label>
+                  {d ? (<span className="ch-day-times">
+                    <input type="time" value={d.open} aria-label={`${DAY_LABELS[id]} opens`} onChange={(e) => set(`hours.days.${id}.open`, e.target.value)} />
+                    <span aria-hidden="true">to</span>
+                    <input type="time" value={d.close} aria-label={`${DAY_LABELS[id]} closes`} onChange={(e) => set(`hours.days.${id}.close`, e.target.value)} />
+                  </span>) : <span className="note">Closed</span>}
+                </div>
+              );
+            })}
+          </div>
+        </>)}
+        <p className="ch-now" data-ch-now><span className={`ch-dot ${status.startsWith("Away") ? "away" : ""}`} aria-hidden="true" />Right now your website says: <b>{status}</b></p>
+        {tog("away.on", "Answer texts and messages that arrive while you're away", s.away.on, { "data-ch-away-on": "" })}
+        {s.away.on && (
+          <label className="fld"><span>The away reply</span>
+            <textarea rows={2} maxLength={MAX_AWAY} value={s.away.message} placeholder={DEFAULT_AWAY} onChange={(e) => set("away.message", e.target.value)} data-ch-away />
+            <span className="note">Sent once per conversation every 12 hours, from the channel they wrote in on. Never to somebody marked Do not contact.</span>
+          </label>
+        )}
+      </section>
+
+      <section className="lf-step" data-ch-step="call">
+        <h4 className="lf-step-h"><span className="lf-step-n">2</span><PhoneCall size={16} /> {CONTACT_CHANNELS.call.label}</h4>
+        {tog("call.on", "Show a Talk to us button", s.call.on, { "data-ch-on": "call" })}
+        <label className="fld"><span>The number it calls</span>
+          <input type="tel" inputMode="tel" value={s.call.number} placeholder="(253) 555-0100" onChange={(e) => set("call.number", e.target.value)} data-ch-number="call" />
+          <span className="note">On a phone it calls this number. Calls go straight to that phone; SubSub doesn't record them.</span>
+        </label>
+        {tog("call.afterHours", "Keep it showing while you're away", s.call.afterHours, { "data-ch-after": "" })}
+      </section>
+
+      <section className="lf-step" data-ch-step="text">
+        <h4 className="lf-step-h"><span className="lf-step-n">3</span><MessageSquareText size={16} /> {CONTACT_CHANNELS.text.label}</h4>
+        {!st.twilioReady && <p className="lf-warn" role="status">Texting isn't set up on SubSub yet. Ask SubSub support.</p>}
+        {tog("text.on", "Take texts in your CRM Inbox", s.text.on, { "data-ch-on": "text" })}
+        <label className="fld"><span>Your text number</span>
+          <input type="tel" inputMode="tel" value={s.text.number} placeholder="(253) 555-0100" onChange={(e) => set("text.number", e.target.value)} data-ch-number="text" />
+          <span className="note">A number on SubSub's Twilio account. Saving points it at your Inbox. Replies count toward your account's texts.</span>
+        </label>
+        {st.settings.text.on && (st.textHook?.error
+          ? <p className="form-err" role="alert" data-ch-hook-err>{hookText(st.textHook.error)} <button className="link-btn" disabled={busy} onClick={reconnect}>Try again</button></p>
+          : st.textHook?.at ? <p className="lf-saved" role="status" data-ch-hook-ok><Check size={14} /> Texts to {formatPhone(st.settings.text.number)} arrive in your Inbox.</p> : null)}
+      </section>
+
+      <section className="lf-step" data-ch-step="whatsapp">
+        <h4 className="lf-step-h"><span className="lf-step-n">4</span><MessageCircle size={16} /> {CONTACT_CHANNELS.whatsapp.label}</h4>
+        {!st.twilioReady && <p className="lf-warn" role="status">WhatsApp isn't set up on SubSub yet. Ask SubSub support.</p>}
+        {tog("whatsapp.on", "Take WhatsApp messages in your CRM Inbox", s.whatsapp.on, { "data-ch-on": "whatsapp" })}
+        <label className="fld"><span>Your WhatsApp number</span>
+          <input type="tel" inputMode="tel" value={s.whatsapp.number} placeholder="(253) 555-0101" onChange={(e) => set("whatsapp.number", e.target.value)} data-ch-number="whatsapp" />
+          <span className="note">A WhatsApp sender on SubSub's Twilio account, with its incoming-message webhook set to the address below. WhatsApp only lets you reply within 24 hours of their last message.</span>
+        </label>
+        <code className="ch-url" data-ch-url="twilio">{st.webhooks?.twilio}</code>
+      </section>
+
+      <section className="lf-step" data-ch-step="messenger">
+        <h4 className="lf-step-h"><span className="lf-step-n">5</span><MessagesSquare size={16} /> {CONTACT_CHANNELS.messenger.label}</h4>
+        {!st.metaReady && <p className="lf-warn" role="status">Messenger isn't set up on SubSub yet. Ask SubSub support.</p>}
+        {tog("messenger.on", "Take Facebook messages in your CRM Inbox", s.messenger.on, { "data-ch-on": "messenger" })}
+        <label className="fld"><span>Facebook Page ID</span>
+          <input inputMode="numeric" value={s.messenger.pageId} placeholder="104857600123456" onChange={(e) => set("messenger.pageId", e.target.value)} data-ch-page-id /></label>
+        <label className="fld"><span>Page username</span>
+          <input value={s.messenger.pageName} placeholder="yourcompany" onChange={(e) => set("messenger.pageName", e.target.value)} data-ch-page-name />
+          <span className="note">As in facebook.com/yourcompany. The button on your website opens m.me/yourcompany.</span></label>
+        <label className="fld"><span>Page access token</span>
+          <input type="password" autoComplete="off" value={token} placeholder={st.messengerTokenSet ? "Saved. Paste a new one to replace it." : "Paste it here"}
+            onChange={(e) => setToken(e.target.value)} data-ch-token />
+          <span className="note">From Meta, for your Page, with SubSub's app subscribed to its messages. Stored sealed and never shown again. SubSub's webhook address is below.</span></label>
+        <code className="ch-url" data-ch-url="messenger">{st.webhooks?.messenger}</code>
+        {st.messengerTokenSet && !s.messenger.on && <button type="button" className="link-btn" disabled={busy} data-ch-token-clear onClick={() => save({ messengerToken: "" })}>Remove the saved token</button>}
+      </section>
+
+      {err && <p className="form-err" role="alert" data-ch-err>{channelsErrText(err)}</p>}
+      <div className="form-actions lf-save">
+        {msg && !dirty && <span className="lf-saved" role="status"><Check size={14} /> {msg}</span>}
+        <button className="btn-solid" data-ch-save disabled={busy || !dirty || st.ready === false} onClick={() => save()}>{busy ? "Saving…" : dirty ? "Save" : "Saved"}</button>
+      </div>
+
+      <section className="lf-step" data-ch-step="site">
+        <h4 className="lf-step-h"><span className="lf-step-n">6</span>On your website</h4>
+        {!parts ? <p className="note" data-ch-none>Switch on at least one channel and save to get the code for your website.</p> : (<>
+          <div className="lf-bar">
+            <div className="seg-tabs" role="tablist">
+              <button type="button" role="tab" aria-selected={view === "preview"} className={view === "preview" ? "on" : ""} data-ch-tab="preview" onClick={() => setView("preview")}><Eye size={13} /> Preview</button>
+              <button type="button" role="tab" aria-selected={view === "code"} className={view === "code" ? "on" : ""} data-ch-tab="code" onClick={() => setView("code")}><Code2 size={13} /> The code</button>
+            </div>
+            {view === "preview" && (
+              <div className="seg-tabs" aria-label="Background">
+                <button type="button" className={bg === "dark" ? "on" : ""} onClick={() => setBg("dark")}>Dark page</button>
+                <button type="button" className={bg === "light" ? "on" : ""} onClick={() => setBg("light")}>Light page</button>
+              </div>
+            )}
+            <button className="btn-solid lf-copy" data-ch-copy disabled={view !== "code" || !snippet} onClick={copy}
+              title={view !== "code" ? "Open The code to copy it" : undefined}>
+              {copied === "yes" ? "Copied" : copied === "no" ? "Couldn't copy" : "Copy the code"}</button>
+          </div>
+          {view === "preview"
+            ? <iframe className="ecm-prev ch-prev" title="Contact channels preview" sandbox="allow-same-origin" srcDoc={previewHtml} data-ch-preview />
+            : <pre className="lf-code" data-ch-code><code>{snippet}</code></pre>}
+          <p className="note">Paste these lines where you want the buttons. It takes your website's own font and colors, and whatever you save here shows there within five minutes. The preview shows what's saved on this screen, before you save it.</p>
+        </>)}
+      </section>
+    </div>
+  );
+}
+
 function LeadFormEmbed({ subdomain, accountName, theme }) {
   const key = `ss_leadform_services:${subdomain}`;
   const localPicked = () => {
@@ -35649,7 +35929,7 @@ function UnsubscribePage({ token }) {
 
 // 109. The CRM Inbox: every contact with every lead this seat can see, both
 // ways, newest first, and the replies nobody has opened at the top of mind.
-const INBOX_KINDS = [["all", "All"], ["unread", "Unread replies"], ["email", "Email"], ["text", "Texts"], ["mail", "Letters"], ["call", "Calls"], ["note", "Notes"]];
+const INBOX_KINDS = [["all", "All"], ["unread", "Unread replies"], ["email", "Email"], ["text", "Texts"], ["whatsapp", "WhatsApp"], ["messenger", "Messenger"], ["mail", "Letters"], ["call", "Calls"], ["note", "Notes"]];
 // THE CRM INBOX IS A MESSAGE CENTER: conversations on the left, one per lead,
 // newest first with an unread count; the conversation on the right with the
 // way to answer under it. A New message or a channel pressed on a lead lands
@@ -61317,6 +61597,19 @@ button.job-insp:hover{border-color:#2f5577}
 .crm-seq-steps .fld:nth-child(2){flex:1 1 220px}
 .fld-check{display:flex;gap:8px;align-items:center;font-size:14px;min-height:44px}
 .crm-leadform .ecm-prev{display:block;width:100%;height:720px;border:1px solid var(--line);border-radius:12px;background:#fff}
+.crm-channels .ch-prev{height:520px;background:transparent}
+.ch-days{display:flex;flex-direction:column;gap:6px}
+.ch-day{display:flex;align-items:center;gap:12px;flex-wrap:wrap;min-height:44px;border-bottom:1px solid var(--line);padding:4px 0}
+.ch-day:last-child{border-bottom:0}
+.ch-day-name{flex:0 0 150px;min-height:0}
+.ch-day-times{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ch-day-times input{min-height:44px;font-size:var(--field-fs,15px);padding:0 10px;border:1px solid var(--line);border-radius:3px;background:var(--card);color:var(--ink);width:128px}
+.ch-now{display:flex;align-items:center;gap:8px;margin:0;font-size:14px}
+.ch-dot{width:10px;height:10px;border-radius:50%;background:#2f9e5b;box-shadow:0 0 0 3px rgba(47,158,91,.18);flex:none}
+.ch-dot.away{background:#d08a14;box-shadow:0 0 0 3px rgba(208,138,20,.18)}
+.ch-url{display:block;padding:10px 12px;border:1px dashed var(--line);border-radius:3px;font:12.5px/1.5 "JetBrains Mono",ui-monospace,Menlo,monospace;word-break:break-all;background:var(--paper)}
+.lc-btns .lc-reply-btn{font-weight:700}
+@media (max-width:560px){.ch-day-name{flex-basis:100%}.ch-day-times input{width:calc(50% - 20px);min-width:110px}}
 .lf-step{border:1px solid var(--line);border-radius:12px;background:var(--card);padding:16px;display:flex;flex-direction:column;gap:12px}
 .lf-step-h{display:flex;align-items:center;gap:10px;margin:0;font-size:16px;font-weight:700}
 .lf-step-n{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;background:var(--ink);color:var(--card);font-size:12.5px;font-weight:700;flex:none}

@@ -250,7 +250,7 @@ console.log("\n-- every text goes through the one door --");
   const at = WORKER.indexOf("async function sendAccountSms");
   ck("and that place is the counting door", at > 0 && /await sendSms\(env/.test(WORKER.slice(at, at + 3000)));
   ck("the emergency call-out goes through it as the uncapped kind",
-    /kind: "emergency_dispatch", body: line\.slice\(0, 300\)/.test(WORKER));
+    /kind: "emergency_dispatch", body: `\$\{line\.slice\(0, 220\)\}/.test(WORKER));
   ck("the sweep runs nightly with the others", /\["sms-overage", smsOverageSweep\]/.test(WORKER));
   ck("there is no add-on to buy any more -- overage replaced it",
     !/\/api\/billing\/sms-addon/.test(WORKER) && !/sms_addon_blocks/.test(SCHEMA));

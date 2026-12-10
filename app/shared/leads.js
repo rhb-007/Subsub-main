@@ -36,6 +36,10 @@ export const LEAD_SOURCES = [
   { id: "event", label: "Home show or event" },
   { id: "api", label: "API / integration" },
   { id: "office", label: "Office" },
+  // 121. Somebody who texted, messaged or WhatsApp'd the account first.
+  { id: "text_message", label: "Text message" },
+  { id: "whatsapp", label: "WhatsApp" },
+  { id: "messenger", label: "Facebook Messenger" },
   { id: "other", label: "Other" },
 ];
 export const SOURCE_IDS = LEAD_SOURCES.map((s) => s.id);

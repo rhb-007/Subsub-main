@@ -13,6 +13,16 @@
 
 const API = "https://api.twilio.com/2010-04-01";
 
+// 121. Account SID and token alone: replying from an account's own number
+// (or WhatsApp sender) needs no platform From.
+export function twilioCreds(env) {
+  const clean = (v) => String(v ?? "").trim();
+  const sid = clean(env.TWILIO_ACCOUNT_SID);
+  const token = clean(env.TWILIO_AUTH_TOKEN);
+  if (!sid || !token) return null;
+  return { sid, token, base: clean(env.TWILIO_API_BASE) || API };
+}
+
 export function smsConfig(env) {
   const clean = (v) => String(v ?? "").trim();
   const sid = clean(env.TWILIO_ACCOUNT_SID);
@@ -41,11 +51,16 @@ export function toE164(raw) {
   return null;
 }
 
-export async function sendSms(env, { to, body }) {
-  const cfg = smsConfig(env);
+// `from` sends from a number other than the platform's (an account's own
+// Twilio number, 121); `whatsapp` sends both ends as WhatsApp addresses.
+export async function sendSms(env, { to, body, from = null, whatsapp = false }) {
+  const cfg = from ? twilioCreds(env) : smsConfig(env);
   if (!cfg) return { ok: false, error: "sms_not_configured" };
   const number = toE164(to);
   if (!number) return { ok: false, error: "bad_number" };
+  const fromNumber = from ? toE164(from) : cfg.from;
+  if (!fromNumber) return { ok: false, error: "bad_from" };
+  const wa = (n) => (whatsapp ? `whatsapp:${n}` : n);
   if (!body) return { ok: false, error: "no_body" };
 
   let res, payload;
@@ -57,7 +72,7 @@ export async function sendSms(env, { to, body }) {
         Authorization: `Basic ${btoa(`${cfg.sid}:${cfg.token}`)}`,
         "Content-Type": "application/x-www-form-urlencoded",
       },
-      body: new URLSearchParams({ To: number, From: cfg.from, Body: body }),
+      body: new URLSearchParams({ To: wa(number), From: wa(fromNumber), Body: body }),
     });
     payload = await res.json().catch(() => ({}));
   } catch (err) {

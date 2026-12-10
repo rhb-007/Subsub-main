@@ -53,7 +53,10 @@ import { NOTICES, noticeByKey, noticePlaceholders, unknownPlaceholders, renderNo
 import { docNotifyKind, docNotifyOn, docNotifyLabel, cleanDocNotify } from "../shared/docnotify.js";
 import { REMIND_AFTER_HOURS, ESCALATE_AFTER_HOURS, dueStep, itemKey, reminderLine,
   parseWhen, latestOf } from "../shared/remind.js";
-import { sendSms, toE164, smsConfig } from "./sms.js";
+import { sendSms, toE164, smsConfig, twilioCreds } from "./sms.js";
+import { validChannelSettings, channelSettingsFrom, parseTwilioInbound, parseMessengerWebhook, replyBlock, replyWindowEnds,
+  validReply, leadFromInbound, isOpenAt, isStopWord, AWAY_QUIET_HOURS, MESSAGE_CHANNELS, contactWidgetLoaderJs,
+  contactSnippet } from "../shared/contactchannels.js";
 import { monthStart, previousMonth, smsAllowance, smsVerdict, smsOverageBlocks, smsOverageCents,
   SMS_INCLUDED_SCALE, SMS_BLOCK_MESSAGES, SMS_BLOCK_PRICE_CENTS, SMS_OVERAGE_MAX_BLOCKS,
   SMS_OVERAGE_TERMS } from "../shared/smsquota.js";
@@ -500,6 +503,12 @@ app.use("/api/*", async (c, next) => {
     // Svix signature over the raw body is the whole of the authentication,
     // and what it may write is decided by the reply address, not the caller.
     || c.req.path === "/api/inbound/resend"
+    // 121. Texts and WhatsApp from Twilio, and Messenger from Meta. Each is
+    // signed over the request by the provider, and that signature is the
+    // whole of the authentication; what it may write is decided by which
+    // account's number or Page it was sent to.
+    || c.req.path === "/api/inbound/twilio"
+    || c.req.path === "/api/inbound/messenger"
     || c.req.path === "/api/impersonation/end"
     // A liveness answer and nothing else: no database, no account, nothing
     // about anybody. The console's health light reads it through the public
@@ -919,6 +928,8 @@ const CALLCENTER_ALLOWED = [
   [/^\/api\/crm-inbox$/, ["GET"]],
   [/^\/api\/sales-leads\/[^/]+\/messages$/, ["GET", "POST"]],
   [/^\/api\/sales-leads\/[^/]+\/messages\/[^/]+$/, ["PATCH"]],
+  // 121. Answering a text, WhatsApp or Messenger message from the Inbox.
+  [/^\/api\/sales-leads\/[^/]+\/channel-reply$/, ["POST"]],
   [/^\/api\/sales-leads\/[^/]+\/consent$/, ["PUT"]],
   // 110. Do not contact (anybody a homeowner says "stop" to), and the
   // templates to write an email from.
@@ -993,7 +1004,7 @@ app.use("/api/*", async (c, next) => {
 // which Where you work uses too; and the integrations' word rules (crm-rules),
 // which are about jobs arriving rather than the CRM. Nothing is deleted on a
 // downgrade: the leads and estimates are there again when the account upgrades.
-const CRM_PATHS = /^\/api\/(appointments|sales-leads|sales-followups|crm-(commissions|inbox|library|sequences|settings|templates|views|weather|web-form)|estimate-branding|proposals|reviews|review-links|markets(?!\/(zips-near|zip-towns)(\/|$)))(\/|$)/;
+const CRM_PATHS = /^\/api\/(appointments|sales-leads|sales-followups|crm-(channels|commissions|inbox|library|sequences|settings|templates|views|weather|web-form)|estimate-branding|proposals|reviews|review-links|markets(?!\/(zips-near|zip-towns)(\/|$)))(\/|$)/;
 const crmScaleRequired = (c) => c.json({ error: "scale_required", feature: "crm",
   detail: "The SubSub CRM is part of the Scale plan." }, 403);
 app.use("/api/*", async (c, next) => {
@@ -10694,6 +10705,7 @@ export function missingSchema(err) {
   if (/\b(review_links|review_invites|review_entries)\b/i.test(m)) return "118_reviews";
   if (/\b(crew_events|crew_event_invites)\b/i.test(m)) return "119_crew_events";
   if (/\b(web_form_settings|web_consent_texts)\b/i.test(m)) return "120_web_form";
+  if (/\b(contact_channels|lead_handles|channel_inbound)\b/i.test(m)) return "121_contact_channels";
   if (/\b(sales_proposals|lead_claims|crm_settings|lead_meta|crm_views|lead_files|crm_aftercare|crm_commissions)\b/i.test(m)) return "113_crm_plus";
   if (/\blead_followups\b|crm_templates has no column named channel/i.test(m)) return "111_crm_channels";
   if (/\b(sales_deals|lead_opt_outs|lead_unsub_tokens|crm_templates|crm_sequences|crm_enrollments)\b/i.test(m)) return "110_crm_selling";
@@ -28877,7 +28889,10 @@ app.get("/api/sales-leads/:id/messages", requireRole(...BOOKING_ROLES), async (c
     const blocks = Object.fromEntries(["email", "text", "mail"].map((ch) =>
       [ch, optOutBlock(ch, { optOut, consent }) || channelBlock(ch, { lead, consent })]));
     const enrollment = (await leadEnrollments(c.env, acct.id, lead.id))?.get(lead.id) || null;
-    return c.json({ messages: (results || []).map(leadMessageToJs), consent, blocks, optOut, enrollment,
+    const messages = (results || []).map(leadMessageToJs);
+    // 121. The channels they wrote in on, and whether each can be answered.
+    const replies = await channelRepliesFor(c.env, acct.id, lead.id, messages);
+    return c.json({ messages, consent, blocks, optOut, enrollment, replies,
       callBlock: optOutBlock("call_out", { optOut, consent }), canReply: !!replyDomainOf(c.env), accountName: acct.name });
   });
 });
@@ -29014,6 +29029,437 @@ async function acceptLeadReply(env, mail, token) {
       new Date().toISOString()).run();
   await db.prepare(`UPDATE sales_leads SET updated_at = datetime('now') WHERE id = ?`).bind(row.lead_id).run();
   return { ok: true, leadMessageId: id };
+}
+
+// ---------------------------------------------------------------------------
+// 121. Contact channels: a call, a text, Facebook Messenger and WhatsApp on
+// the account's website, the hours somebody is there, and the messages that
+// arrive through them landing in the CRM Inbox to be answered from there.
+// shared/contactchannels.js holds the rules.
+// ---------------------------------------------------------------------------
+
+const META_GRAPH_VERSION_DEFAULT = "v24.0";
+const graphBase = (env) => `${String(env.META_API_BASE || "https://graph.facebook.com").replace(/\/$/, "")}/${String(env.META_GRAPH_VERSION || META_GRAPH_VERSION_DEFAULT).trim()}`;
+const TWILIO_HOOK_URL = "https://api.subsub.work/api/inbound/twilio";
+const MESSENGER_HOOK_URL = "https://api.subsub.work/api/inbound/messenger";
+const metaReady = (env) => !!(String(env.META_APP_SECRET || "").trim() && String(env.META_VERIFY_TOKEN || "").trim());
+const phoneShown = (p) => { const d = String(p || "").replace(/\D/g, ""); return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : String(p || ""); };
+const CHANNEL_WORD = { text: "text message", whatsapp: "WhatsApp message", messenger: "Facebook message" };
+
+async function channelRowOf(env, accountId) {
+  return env.DB.prepare(`SELECT * FROM contact_channels WHERE account_id = ?`).bind(accountId).first();
+}
+
+// What the settings screen draws. Never carries the Page token.
+async function channelStateOf(env, acct) {
+  const base = { twilioReady: !!twilioCreds(env), metaReady: metaReady(env), sealing: sealingConfigured(env),
+    webhooks: { twilio: TWILIO_HOOK_URL, messenger: MESSENGER_HOOK_URL },
+    snippet: acct?.subdomain ? contactSnippet(acct.subdomain) : null };
+  let row;
+  try { row = await channelRowOf(env, acct.id); }
+  catch (err) {
+    if (!missingSchema(err)) throw err;
+    return { ...base, ready: false, migration: "121_contact_channels", settings: channelSettingsFrom(null) };
+  }
+  return { ...base, ready: true, settings: channelSettingsFrom(parseJson(row?.settings)),
+    messengerTokenSet: !!row?.messenger_token_enc, textHook: { at: row?.text_hook_at || null, error: row?.text_hook_error || null },
+    updatedAt: row?.updated_at || null };
+}
+
+// Points a Twilio number SubSub's account owns at the receiver. A number the
+// account does not own is refused by name rather than saved to receive nothing.
+async function connectTwilioNumber(env, number) {
+  const cfg = twilioCreds(env);
+  if (!cfg) return { ok: false, error: "not_configured" };
+  const auth = { Authorization: `Basic ${btoa(`${cfg.sid}:${cfg.token}`)}` };
+  try {
+    const q = new URLSearchParams({ PhoneNumber: toE164(number) || "" });
+    const res = await fetch(`${cfg.base}/Accounts/${cfg.sid}/IncomingPhoneNumbers.json?${q}`, { headers: auth });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) return { ok: false, error: `twilio_${res.status}`, detail: body?.message || "" };
+    const list = Object.values(body || {}).find(Array.isArray) || [];
+    const hit = list.find((n) => String(n?.phone_number || "") === toE164(number));
+    if (!hit?.sid) return { ok: false, error: "not_our_number" };
+    if (hit.sms_url === TWILIO_HOOK_URL) return { ok: true };
+    const up = await fetch(`${cfg.base}/Accounts/${cfg.sid}/IncomingPhoneNumbers/${hit.sid}.json`, {
+      method: "POST", headers: { ...auth, "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ SmsUrl: TWILIO_HOOK_URL, SmsMethod: "POST" }) });
+    const ub = await up.json().catch(() => ({}));
+    if (!up.ok) return { ok: false, error: `twilio_${up.status}`, detail: ub?.message || "" };
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: "unreachable", detail: String(err?.message || err) };
+  }
+}
+
+async function recordTextHook(env, accountId, r) {
+  await env.DB.prepare(`UPDATE contact_channels SET text_hook_at = ?, text_hook_error = ? WHERE account_id = ?`)
+    .bind(r.ok ? new Date().toISOString() : null, r.ok ? null : [r.error, r.detail].filter(Boolean).join(": ").slice(0, 300), accountId).run();
+}
+
+app.get("/api/crm-channels", requireRole(...OFFICE_ROLES), async (c) => {
+  const { error, acct } = await apptAccount(c);
+  if (error) return error;
+  return c.json(await channelStateOf(c.env, acct));
+});
+
+app.put("/api/crm-channels", requireRole(...OFFICE_ROLES), async (c) => {
+  const { error, acct } = await apptAccount(c);
+  if (error) return error;
+  const b = await c.req.json().catch(() => ({}));
+  const chk = validChannelSettings(b.settings);
+  if (!chk.ok) return c.json({ error: chk.error, key: chk.key || null }, 400);
+  const v = chk.value;
+  const textNumber = v.text.on ? v.text.number : null;
+  const waNumber = v.whatsapp.on ? v.whatsapp.number : null;
+  const pageId = v.messenger.on ? v.messenger.pageId : null;
+  let cur;
+  try { cur = await channelRowOf(c.env, acct.id); }
+  catch (err) { if (missingSchema(err)) return c.json({ error: "migration_needed", migration: "121_contact_channels" }, 503); throw err; }
+  // One number or Page answers for one account.
+  for (const [col, val, key] of [["text_number", textNumber, "text.number"], ["whatsapp_number", waNumber, "whatsapp.number"], ["messenger_page_id", pageId, "messenger.pageId"]]) {
+    if (!val) continue;
+    const other = await c.env.DB.prepare(`SELECT account_id FROM contact_channels WHERE ${col} = ? AND account_id <> ?`).bind(val, acct.id).first();
+    if (other) return c.json({ error: "in_use", key }, 409);
+  }
+  let tokenEnc = cur?.messenger_token_enc || null;
+  if (typeof b.messengerToken === "string") {
+    const t = b.messengerToken.trim();
+    if (!t) tokenEnc = null;
+    else {
+      if (t.length > 1000 || /\s/.test(t)) return c.json({ error: "bad_token", key: "messenger.token" }, 400);
+      if (!sealingConfigured(c.env)) return c.json({ error: "not_configured", key: "messenger.token" }, 503);
+      tokenEnc = await sealSecret(c.env, t);
+    }
+  }
+  if (v.messenger.on && !tokenEnc) return c.json({ error: "token_required", key: "messenger.token" }, 400);
+  const now = new Date().toISOString();
+  const textChanged = textNumber && (textNumber !== cur?.text_number || !cur?.text_hook_at);
+  try {
+    await c.env.DB.prepare(`INSERT INTO contact_channels (account_id, settings, text_number, whatsapp_number, messenger_page_id,
+        messenger_token_enc, text_hook_at, text_hook_error, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(account_id) DO UPDATE SET settings = excluded.settings, text_number = excluded.text_number,
+        whatsapp_number = excluded.whatsapp_number, messenger_page_id = excluded.messenger_page_id,
+        messenger_token_enc = excluded.messenger_token_enc, text_hook_at = excluded.text_hook_at,
+        text_hook_error = excluded.text_hook_error, updated_by = excluded.updated_by, updated_at = excluded.updated_at`)
+      .bind(acct.id, JSON.stringify(v), textNumber, waNumber, pageId, tokenEnc,
+        textChanged ? null : cur?.text_hook_at || null, textChanged ? null : cur?.text_hook_error || null,
+        c.get("auth").userId, now).run();
+  } catch (err) {
+    if (/UNIQUE/i.test(String(err?.message || err))) return c.json({ error: "in_use" }, 409);
+    throw err;
+  }
+  if (textChanged) await recordTextHook(c.env, acct.id, await connectTwilioNumber(c.env, textNumber));
+  await logActivity(c.env, acct.id, c.get("auth").userId, "crm_channels", "Changed the contact channels",
+    { on: MESSAGE_CHANNELS.concat("call").filter((k) => v[k]?.on) });
+  return c.json(await channelStateOf(c.env, acct));
+});
+
+// Points the text number at SubSub again, for a number that was bought or
+// moved after it was saved.
+app.post("/api/crm-channels/text/connect", requireRole(...OFFICE_ROLES), async (c) => {
+  const { error, acct } = await apptAccount(c);
+  if (error) return error;
+  let row;
+  try { row = await channelRowOf(c.env, acct.id); }
+  catch (err) { if (missingSchema(err)) return c.json({ error: "migration_needed", migration: "121_contact_channels" }, 503); throw err; }
+  if (!row?.text_number) return c.json({ error: "no_number" }, 409);
+  await recordTextHook(c.env, acct.id, await connectTwilioNumber(c.env, row.text_number));
+  return c.json(await channelStateOf(c.env, acct));
+});
+
+// The script the website snippet loads. Public, like the lead form's.
+app.get("/api/public/contact/:file", async (c) => {
+  const m = String(c.req.param("file") || "").toLowerCase().match(/^([a-z0-9-]{1,63})\.js$/);
+  const js = (body, maxAge = 300) => new Response(body, { headers: { "Content-Type": "application/javascript; charset=utf-8",
+    "Cache-Control": `public, max-age=${maxAge}`, "X-Content-Type-Options": "nosniff", "Access-Control-Allow-Origin": "*" } });
+  const none = "/* SubSub: no contact channels */";
+  if (!m) return js(none, 60);
+  const acct = await c.env.DB.prepare(`SELECT id, kind, subdomain FROM accounts WHERE subdomain = ?`).bind(m[1]).first();
+  if (!acct || !takesAppointments(acct.kind)) return js(none, 60);
+  let row = null;
+  try { row = await channelRowOf(c.env, acct.id); } catch (err) { if (!missingSchema(err)) throw err; }
+  return js(contactWidgetLoaderJs(channelSettingsFrom(parseJson(row?.settings))));
+});
+
+async function hmacB64(algo, key, data) {
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(key), { name: "HMAC", hash: algo }, false, ["sign"]);
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(data)));
+  let s = ""; for (const b of sig) s += String.fromCharCode(b);
+  return { b64: btoa(s), hex: [...sig].map((b) => b.toString(16).padStart(2, "0")).join("") };
+}
+function sameString(a, b) {
+  a = String(a || ""); b = String(b || "");
+  if (a.length !== b.length || !a.length) return false;
+  let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+
+// Twilio's request signature: HMAC of the URL it called followed by every
+// posted parameter, sorted by name, each as name then value. The algorithm is
+// SHA-1 unless the settings header names SHA-256 -- read from twilio's own
+// SDK (lib/webhooks/webhooks.js), not from memory.
+async function twilioSignatureOk(token, url, params, header, settingsHeader) {
+  const algoName = String(settingsHeader || "").split(",").map((p) => p.trim())
+    .find((p) => p.startsWith("algorithm="))?.slice(10).toUpperCase() || "HMAC_SHA1";
+  const algo = algoName === "HMAC_SHA256" ? "SHA-256" : algoName === "HMAC_SHA1" ? "SHA-1" : null;
+  if (!algo) return false;
+  const data = Object.keys(params).sort().reduce((acc, k) => acc + k + params[k], url);
+  const urls = [url];
+  // As received, then with and without the default port, as the SDK tries.
+  try { const u = new URL(url); if (!u.port) { u.port = "443"; urls.push(u.toString()); } } catch { /* the URL as received is tried */ }
+  for (const u of urls) {
+    const d = u === url ? data : Object.keys(params).sort().reduce((acc, k) => acc + k + params[k], u);
+    if (sameString((await hmacB64(algo, token, d)).b64, header)) return true;
+  }
+  return false;
+}
+
+// Whose lead somebody messaging in is: the one this handle was matched to
+// before, then a lead with the same phone, then a new lead.
+async function leadForInbound(env, accountId, msg, { profile = null } = {}) {
+  const handle = msg.from;
+  const known = await env.DB.prepare(`SELECT h.lead_id FROM lead_handles h JOIN sales_leads l ON l.id = h.lead_id
+    WHERE h.account_id = ? AND h.channel = ? AND h.handle = ?`).bind(accountId, msg.channel, handle).first();
+  if (known) return { leadId: known.lead_id, isNew: false };
+  let leadId = msg.channel === "messenger" ? null : await findLead(env, accountId, { phone: handle });
+  let isNew = false;
+  if (!leadId) {
+    leadId = await insertLead(env, { accountId, v: leadFromInbound(msg, { profile }), userId: null });
+    isNew = true;
+  }
+  await env.DB.prepare(`INSERT OR IGNORE INTO lead_handles (account_id, channel, handle, lead_id, created_at) VALUES (?, ?, ?, ?, ?)`)
+    .bind(accountId, msg.channel, handle, leadId, new Date().toISOString()).run();
+  return { leadId, isNew };
+}
+
+// One message from a homeowner, recorded once, with the away reply and the
+// alert to whoever owns them. Never throws on the parts after the record.
+async function acceptChannelMessage(env, accountId, msg, { profile = null, sendAway = null } = {}) {
+  if (msg.id) {
+    const seen = await env.DB.prepare(`SELECT lead_message_id FROM channel_inbound WHERE provider_id = ?`).bind(`${msg.channel}:${msg.id}`).first();
+    if (seen) return { duplicate: true };
+  }
+  const { leadId, isNew } = await leadForInbound(env, accountId, msg, { profile });
+  const id = uid();
+  const now = msg.at || new Date().toISOString();
+  const body = [msg.body, ...(msg.media || []).map((u) => `Photo: ${u}`)].filter(Boolean).join("\n\n").slice(0, 6000);
+  // The previous message from them, before this one is written, decides the
+  // alert and the away reply.
+  const prior = await env.DB.prepare(`SELECT MAX(created_at) AS at FROM lead_messages WHERE lead_id = ? AND direction = 'inbound'`)
+    .bind(leadId).first();
+  await env.DB.prepare(`INSERT INTO lead_messages (id, account_id, lead_id, channel, direction, subject, body, to_addr, status, created_at)
+    VALUES (?, ?, ?, ?, 'inbound', NULL, ?, ?, 'received', ?)`).bind(id, accountId, leadId, msg.channel, body, msg.from, now).run();
+  if (msg.id) {
+    await env.DB.prepare(`INSERT OR IGNORE INTO channel_inbound (provider_id, account_id, lead_message_id, received_at) VALUES (?, ?, ?, ?)`)
+      .bind(`${msg.channel}:${msg.id}`, accountId, id, now).run();
+  }
+  await env.DB.prepare(`UPDATE sales_leads SET updated_at = datetime('now') WHERE id = ?`).bind(leadId).run();
+  // STOP takes texts off for them, so nobody presses Reply over it.
+  if (msg.channel !== "messenger" && isStopWord(msg.body)) {
+    try {
+      const was = await consentForLead(env, accountId, leadId);
+      await env.DB.prepare(`INSERT INTO sales_lead_consents (lead_id, account_id, email, phone, text, script_version, captured_by, captured_at)
+         VALUES (?, ?, ?, ?, 0, 'stop-reply', NULL, ?)
+         ON CONFLICT(lead_id) DO UPDATE SET text = 0, script_version = 'stop-reply', captured_by = NULL, captured_at = excluded.captured_at`)
+        .bind(leadId, accountId, was?.email ? 1 : 0, was?.phone ? 1 : 0, now).run();
+    } catch (err) { console.warn("[channels] stop:", err?.message || err); }
+  }
+  const lead = await env.DB.prepare(`SELECT * FROM sales_leads WHERE id = ?`).bind(leadId).first();
+  const who = [lead?.first_name, lead?.last_name].filter(Boolean).join(" ")
+    || (msg.channel === "messenger" ? "Somebody on Facebook" : phoneShown(msg.from));
+  try {
+    await logActivity(env, accountId, null, "lead_message", `${who} sent a ${CHANNEL_WORD[msg.channel]}`, { leadId });
+    if (isNew) await routeNewLead(env, { accountId, leadId, source: sourceLabel(lead?.source), alertOffice: false });
+  } catch (err) { console.warn("[channels] activity:", err?.message || err); }
+  const quiet = prior?.at && Date.now() - new Date(prior.at).getTime() < 30 * 60 * 1000;
+  if (!quiet && !isStopWord(msg.body)) {
+    try { await alertChannelMessage(env, { accountId, leadId, who, channel: msg.channel, body: msg.body, isNew }); }
+    catch (err) { console.warn("[channels] alert:", err?.message || err); }
+  }
+  // The away reply: outside the hours, once per conversation in a while,
+  // never over a STOP or a Do not contact.
+  if (sendAway && !isStopWord(msg.body)) {
+    try {
+      const row = await channelRowOf(env, accountId);
+      const s = channelSettingsFrom(parseJson(row?.settings));
+      const optOut = await optOutFor(env, accountId, leadId);
+      const since = new Date(Date.now() - AWAY_QUIET_HOURS * 3600 * 1000).toISOString();
+      const lastAway = await env.DB.prepare(`SELECT 1 FROM lead_messages WHERE lead_id = ? AND channel = ? AND outcome = 'away'
+        AND created_at > ? LIMIT 1`).bind(leadId, msg.channel, since).first();
+      if (s.away.on && !isOpenAt(s.hours) && !optOut?.dncAt && !lastAway) {
+        const r = await sendAway(s.away.message, { row, leadId });
+        await env.DB.prepare(`INSERT INTO lead_messages (id, account_id, lead_id, channel, direction, body, to_addr, status, error, outcome, created_at)
+          VALUES (?, ?, ?, ?, 'outbound', ?, ?, ?, ?, 'away', ?)`)
+          .bind(uid(), accountId, leadId, msg.channel, s.away.message, msg.from, r?.ok ? "sent" : "failed",
+            r?.ok ? null : String(r?.error || "send_failed").slice(0, 300), new Date().toISOString()).run();
+      }
+    } catch (err) { console.warn("[channels] away:", err?.message || err); }
+  }
+  return { ok: true, leadId, leadMessageId: id, isNew };
+}
+
+// Whoever owns the lead, else the office, by each person's email setting.
+async function alertChannelMessage(env, { accountId, leadId, who, channel, body, isNew }) {
+  const lead = await env.DB.prepare(`SELECT owner_id FROM sales_leads WHERE id = ?`).bind(leadId).first();
+  let people = [];
+  if (lead?.owner_id) {
+    people = (await env.DB.prepare(`SELECT u.id, u.name, u.email, u.notify FROM memberships m JOIN users u ON u.id = m.user_id
+      WHERE m.account_id = ? AND m.user_id = ?`).bind(accountId, lead.owner_id).all()).results || [];
+  }
+  if (!people.length) {
+    people = (await env.DB.prepare(`SELECT DISTINCT u.id, u.name, u.email, u.notify FROM memberships m JOIN users u ON u.id = m.user_id
+      WHERE m.account_id = ? AND m.role IN ('admin', 'pm')`).bind(accountId).all()).results || [];
+  }
+  const seen = new Set();
+  for (const u of people) {
+    const to = realEmail(u.email);
+    if (!to || seen.has(to.toLowerCase()) || !notifyOf(u).email) continue;
+    seen.add(to.toLowerCase());
+    const mail = MAIL.channelMessageEmail({ firstName: String(u.name || "").split(" ")[0], who, channel: CHANNEL_WORD[channel],
+      message: body, link: `${APP_ORIGIN}/?open=lead&id=${leadId}`, isNew });
+    const result = await sendEmail(env, { to, notice: mail.notice, subject: mail.subject, text: mail.text, html: mail.html });
+    await logMail(env, { accountId, companyId: null, to, kind: "channel_message", subject: mail.subject, result, sentBy: null });
+  }
+}
+
+// Texts and WhatsApp, from Twilio. Answered with empty TwiML whatever
+// happened, because a non-200 makes Twilio retry and a retry of something we
+// refused is refused again.
+app.post("/api/inbound/twilio", async (c) => {
+  const twiml = () => new Response("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response></Response>",
+    { headers: { "Content-Type": "text/xml" } });
+  const creds = twilioCreds(c.env);
+  if (!creds) return c.json({ error: "not_configured" }, 503);
+  const raw = await c.req.text();
+  const params = Object.fromEntries(new URLSearchParams(raw));
+  const ok = await twilioSignatureOk(creds.token, c.req.url, params, c.req.header("X-Twilio-Signature"),
+    c.req.header("X-Twilio-Webhooks-Signature-Settings"));
+  if (!ok) return c.json({ error: "bad_signature" }, 403);
+  const msg = parseTwilioInbound(params);
+  if (!msg) return twiml();
+  const col = msg.channel === "whatsapp" ? "whatsapp_number" : "text_number";
+  let row;
+  try { row = await c.env.DB.prepare(`SELECT * FROM contact_channels WHERE ${col} = ?`).bind(msg.to).first(); }
+  catch (err) { if (missingSchema(err)) return twiml(); throw err; }
+  if (!row) return twiml();
+  // WhatsApp is a Twilio message too, so it goes through the same counting
+  // door as a text and counts toward the account's texts.
+  const sendAway = async (text) => sendAccountSms(c.env, { accountId: row.account_id, to: msg.from, from: msg.to, body: text,
+    kind: "crm_away", whatsapp: msg.channel === "whatsapp" });
+  await acceptChannelMessage(c.env, row.account_id, msg, { sendAway });
+  return twiml();
+});
+
+// Messenger's subscription check: Meta sends the verify token SubSub chose
+// and expects the challenge back.
+app.get("/api/inbound/messenger", (c) => {
+  const q = new URL(c.req.url).searchParams;
+  const want = String(c.env.META_VERIFY_TOKEN || "").trim();
+  if (q.get("hub.mode") === "subscribe" && want && sameString(q.get("hub.verify_token"), want)) {
+    return new Response(q.get("hub.challenge") || "", { headers: { "Content-Type": "text/plain" } });
+  }
+  return c.json({ error: "forbidden" }, 403);
+});
+
+async function messengerSend(env, token, psid, text) {
+  try {
+    const res = await fetch(`${graphBase(env)}/me/messages?access_token=${encodeURIComponent(token)}`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ recipient: { id: psid }, messaging_type: "RESPONSE", message: { text } }) });
+    const b = await res.json().catch(() => ({}));
+    if (!res.ok) return { ok: false, error: `meta_${res.status}`, detail: b?.error?.message || "" };
+    return { ok: true, id: b?.message_id || null };
+  } catch (err) { return { ok: false, error: "unreachable", detail: String(err?.message || err) }; }
+}
+
+// Messages to an account's Facebook Page, signed by SubSub's Meta app.
+app.post("/api/inbound/messenger", async (c) => {
+  const secret = String(c.env.META_APP_SECRET || "").trim();
+  if (!secret) return c.json({ error: "not_configured" }, 503);
+  const raw = await c.req.text();
+  const sig = String(c.req.header("X-Hub-Signature-256") || "").replace(/^sha256=/, "");
+  if (!sameString((await hmacB64("SHA-256", secret, raw)).hex, sig)) return c.json({ error: "bad_signature" }, 403);
+  let json; try { json = JSON.parse(raw); } catch { return c.json({ ok: true }); }
+  for (const msg of parseMessengerWebhook(json)) {
+    let row;
+    try { row = await c.env.DB.prepare(`SELECT * FROM contact_channels WHERE messenger_page_id = ?`).bind(msg.pageId).first(); }
+    catch (err) { if (missingSchema(err)) break; throw err; }
+    if (!row) continue;
+    const token = row.messenger_token_enc ? await openSecret(c.env, row.messenger_token_enc).catch(() => null) : null;
+    // Their name, from the Page's own profile lookup. Best effort.
+    let profile = null;
+    if (token) {
+      try {
+        const r = await fetch(`${graphBase(c.env)}/${msg.from}?fields=first_name,last_name&access_token=${encodeURIComponent(token)}`);
+        if (r.ok) { const p = await r.json(); profile = { firstName: p?.first_name, lastName: p?.last_name }; }
+      } catch { /* the lead is made without a name */ }
+    }
+    const sendAway = token ? (text) => messengerSend(c.env, token, msg.from, text) : null;
+    await acceptChannelMessage(c.env, row.account_id, msg, { profile, sendAway });
+  }
+  return c.json({ ok: true });
+});
+
+// A reply from the CRM Inbox on the channel they wrote in on.
+app.post("/api/sales-leads/:id/channel-reply", requireRole(...BOOKING_ROLES), async (c) => {
+  const { error, acct } = await apptAccount(c);
+  if (error) return error;
+  const { userId } = c.get("auth");
+  const chk = validReply(await c.req.json().catch(() => ({})));
+  if (!chk.ok) return c.json({ error: chk.error }, 400);
+  const { channel, body } = chk.value;
+  return leadContactGuard(c, async () => {
+    const lead = await leadOfAccount(c, acct);
+    if (!lead) return c.json({ error: "not_found" }, 404);
+    const row = await channelRowOf(c.env, acct.id);
+    const settings = channelSettingsFrom(parseJson(row?.settings));
+    const { results } = await c.env.DB.prepare(`SELECT channel, direction, status, body, created_at FROM lead_messages
+      WHERE lead_id = ? AND channel = ?`).bind(lead.id, channel).all();
+    const optOut = await optOutFor(c.env, acct.id, lead.id);
+    const block = replyBlock(channel, { messages: results || [], settings, dnc: !!optOut?.dncAt });
+    if (block) return c.json({ error: block }, 409);
+    const handle = await c.env.DB.prepare(`SELECT handle FROM lead_handles WHERE account_id = ? AND channel = ? AND lead_id = ?
+      ORDER BY created_at DESC LIMIT 1`).bind(acct.id, channel, lead.id).first();
+    const to = handle?.handle || (channel === "messenger" ? null : lead.phone);
+    if (!to) return c.json({ error: "no_conversation" }, 409);
+    let r;
+    if (channel === "messenger") {
+      const token = row?.messenger_token_enc ? await openSecret(c.env, row.messenger_token_enc).catch(() => null) : null;
+      if (!token || !metaReady(c.env)) return c.json({ error: "not_configured" }, 503);
+      r = await messengerSend(c.env, token, to, body);
+    } else if (channel === "whatsapp") {
+      if (!twilioCreds(c.env)) return c.json({ error: "not_configured" }, 503);
+      r = await sendAccountSms(c.env, { accountId: acct.id, to, from: settings.whatsapp.number, body, kind: "crm_reply", whatsapp: true });
+    } else {
+      if (!twilioCreds(c.env)) return c.json({ error: "not_configured" }, 503);
+      r = await sendAccountSms(c.env, { accountId: acct.id, to, from: settings.text.number, body, kind: "crm_reply" });
+    }
+    const id = uid();
+    await c.env.DB.prepare(`INSERT INTO lead_messages (id, account_id, lead_id, channel, direction, body, to_addr, status, error, sent_by, created_at)
+      VALUES (?, ?, ?, ?, 'outbound', ?, ?, ?, ?, ?, ?)`)
+      .bind(id, acct.id, lead.id, channel, body, to, r.ok ? "sent" : "failed",
+        r.ok ? null : [r.error, r.detail].filter(Boolean).join(": ").slice(0, 300), userId, new Date().toISOString()).run();
+    await c.env.DB.prepare(`UPDATE sales_leads SET updated_at = datetime('now') WHERE id = ?`).bind(lead.id).run();
+    const after = await c.env.DB.prepare(`${LEAD_MSG_SELECT} WHERE m.id = ?`).bind(id).first();
+    return c.json({ message: leadMessageToJs(after), sent: { ok: !!r.ok, error: r.ok ? null : r.error, detail: r.ok ? null : r.detail || null } },
+      r.ok ? 201 : 502);
+  });
+});
+
+// Which channels a lead can be answered on from the Inbox right now.
+async function channelRepliesFor(env, accountId, leadId, messages) {
+  let row = null;
+  try { row = await channelRowOf(env, accountId); } catch (err) { if (!missingSchema(err)) throw err; return null; }
+  const settings = channelSettingsFrom(parseJson(row?.settings));
+  const optOut = await optOutFor(env, accountId, leadId);
+  const out = {};
+  for (const ch of MESSAGE_CHANNELS) {
+    const mine = messages.filter((m) => m.channel === ch);
+    if (!mine.some((m) => m.direction === "inbound")) continue;
+    out[ch] = { block: replyBlock(ch, { messages: mine, settings, dnc: !!optOut?.dncAt }), windowEndsAt: replyWindowEnds(ch, mine) };
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -33185,8 +33631,8 @@ async function smsOff(env, accountId) {
 // is backwards. A refusal is LOGGED as failed with its reason, because "did
 // they get a text?" is the first thing support asks; and a failed row is not
 // counted, so a refusal is never billed.
-async function sendAccountSms(env, { accountId, companyId = null, to, body, kind }) {
-  if (!smsConfig(env)) {
+async function sendAccountSms(env, { accountId, companyId = null, to, body, kind, from = null, whatsapp = false }) {
+  if (!(from ? twilioCreds(env) : smsConfig(env))) {
     const result = { ok: false, error: "sms_not_configured" };
     if (accountId) await logSms(env, { accountId, companyId, to, kind, result: { ...result, body } });
     return result;
@@ -33209,7 +33655,7 @@ async function sendAccountSms(env, { accountId, companyId = null, to, body, kind
       return result;
     }
   }
-  const result = await sendSms(env, { to, body });
+  const result = await sendSms(env, { to, body, from, whatsapp });
   await logSms(env, { accountId, companyId, to, kind, result: { ...result, body } });
   // The text that opens a new $50 block is the moment the account is told,
   // once -- not on every text after it, and not at the end of the month when

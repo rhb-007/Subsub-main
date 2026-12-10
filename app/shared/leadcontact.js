@@ -27,8 +27,15 @@ export const LEAD_CHANNELS = {
   mail: { label: "Letter", needs: null },
   call: { label: "Call", needs: null },
   note: { label: "Note", needs: null },
+  // 121. Messages that arrive from the account's website channels and are
+  // answered from the Inbox (shared/contactchannels.js). Listed for their
+  // labels and counts; they are never written through validLeadMessage.
+  whatsapp: { label: "WhatsApp", needs: null },
+  messenger: { label: "Messenger", needs: null },
 };
 export const LEAD_CHANNEL_IDS = Object.keys(LEAD_CHANNELS);
+// What can be logged or sent through the ordinary contact route.
+const CONTACT_IDS = ["email", "text", "mail", "call", "note"];
 
 const str = (v, max) => String(v ?? "").trim().slice(0, max);
 const digits = (v) => String(v ?? "").replace(/\D/g, "");
@@ -81,7 +88,7 @@ export const BLOCK_TEXT = {
 // One contact, checked. Answers {ok, value} or {ok: false, error}.
 export function validLeadMessage(b, { lead, consent }) {
   const o = b && typeof b === "object" ? b : {};
-  const channel = LEAD_CHANNEL_IDS.includes(o.channel) ? o.channel : null;
+  const channel = CONTACT_IDS.includes(o.channel) ? o.channel : null;
   if (!channel) return { ok: false, error: "bad_channel" };
   // 113. Two-way texting without a text provider: a text THEY sent the sales
   // manager's phone, logged by hand. Recording what they said is not
@@ -149,6 +156,11 @@ export function letterLines({ accountName, lead, body, date }) {
 
 // What each status is called on a row.
 export function messageStatusText(m) {
+  // 121. What arrived through a connected channel, and what went back on it.
+  const live = m.channel === "whatsapp" || m.channel === "messenger" || (m.channel === "text" && ["sent", "failed", "received"].includes(m.status));
+  if (live && m.direction === "inbound") return m.channel === "text" && !m.to ? "Reply" : "Received";
+  if (live && m.outcome === "away") return m.status === "failed" ? "Away reply didn't send" : "Away reply";
+  if (live) return m.status === "failed" ? "Didn't send" : "Sent";
   if (m.direction === "inbound") return "Reply";
   if (m.channel === "email") return m.status === "sent" ? "Sent" : m.status === "failed" ? "Didn't send" : "Sending";
   if (m.channel === "text") return "Opened on your phone";

@@ -235,7 +235,7 @@ WITH spec(j) AS (SELECT
   -- record a bill and says so, and the switch answers migration_needed.
   ',["m070_sms_overage","col","sms_overage",["account_id","month","blocks","amount_cents","status","processor_ref"]]' ||
   ',["m070_sms_overage_unique","index","ux_sms_overage_month",[]]') ||
-  (',["m070_sms_settings","col","account_sms_settings",["account_id","sms_off","updated_by","updated_at"]]' ||
+  ((',["m070_sms_settings","col","account_sms_settings",["account_id","sms_off","updated_by","updated_at"]]' ||
   -- 071. An account's own fee terms from the staff console. Until it is run
   -- every account is on the defaults and the console's fee panel says so.
   ',["m071_fee_terms","col","account_fee_terms",["account_id","fee_bps","cap_cents","free_cents","updated_by"]]' ||
@@ -268,8 +268,8 @@ WITH spec(j) AS (SELECT
   -- the routes write reads as run and answers nothing.
   ',["m077_passports","col","passports",["company_id","slug","published_at","trades","founded_year","about","view_count"]]' ||
   ',["m077_passport_photos","col","passport_photos",["id","company_id","file_key","caption","position","removed_at"]]' ||
-  ',["m077_passport_access","col","passport_access",["id","company_id","account_id","status","decided_at"]]') ||
-  (',["m077_license_reminders","col","license_reminders",["company_id","expires_on","days_out","emailed"]]' ||
+  ',["m077_passport_access","col","passport_access",["id","company_id","account_id","status","decided_at"]]')) ||
+  ((',["m077_license_reminders","col","license_reminders",["company_id","expires_on","days_out","emailed"]]' ||
   ',["m077_access_live_unique","index","ux_passport_access_live",[]]' ||
   -- 078. Hours worked on an hourly work order. Until it is run the work order
   -- shows the old draws and logging hours says which file.
@@ -291,9 +291,9 @@ WITH spec(j) AS (SELECT
   ',["m081_thread_key_unique","index","ux_message_thread_key",[]]' ||
   -- 082. Which job a conversation turned into. Until it is run the job is
   -- still created; it just is not linked back to the conversation.
-  ',["m082_thread_job_links","col","thread_job_links",["thread_id","job_id","created_by","created_at"]]') ||
+  ',["m082_thread_job_links","col","thread_job_links",["thread_id","job_id","created_by","created_at"]]')) ||
   -- 083: a reply address per person per conversation.
-  (',["m083_message_reply_tokens","col","message_reply_tokens",["token","thread_id","user_id","account_id","side","created_at","used_at"]]' ||
+  ((',["m083_message_reply_tokens","col","message_reply_tokens",["token","thread_id","user_id","account_id","side","created_at","used_at"]]' ||
   -- 084. Per-unit pricing. Until both pastes are run the property form says
   -- which file, and every account is billed the flat $99 as before.
   ',["m084_occupied_units","col","properties",["occupied_units"]]' ||
@@ -315,10 +315,10 @@ WITH spec(j) AS (SELECT
   ',["m090_account_integrations","col","account_integrations",["account_id","provider","enabled","updated_at","updated_by"]]' ||
   -- 091. An account's connection to an outside system (CompanyCam first).
   -- Until it is run connecting names the file and nothing else changes.
-  ',["m091_account_connections","col","account_connections",["account_id","provider","secret_enc","label","connected_at","connected_by","last_ok_at","last_error"]]') ||
+  ',["m091_account_connections","col","account_connections",["account_id","provider","secret_enc","label","connected_at","connected_by","last_ok_at","last_error"]]')) ||
   -- 093. A job held for a contractor who is not on SubSub yet. Until it is
   -- run, assigning one is refused with the reason and nothing is held.
-  (',["m093_held_assignments","col","held_assignments",["id","account_id","job_id","trade","company_id","payload","created_by","created_at","released_at","work_order_id","release_error","cancelled_at"]]' ||
+  ((',["m093_held_assignments","col","held_assignments",["id","account_id","job_id","trade","company_id","payload","created_by","created_at","released_at","work_order_id","release_error","cancelled_at"]]' ||
   -- 094. Google Calendar.
   ',["m094_gcal_connections","col","gcal_connections",["user_id","google_email","refresh_enc","calendar_id","time_zone","sync_on","block_on","connected_at","last_synced_at","last_error"]]' ||
   ',["m094_gcal_events","col","gcal_events",["user_id","visit_id","event_id","fingerprint","synced_at"]]' ||
@@ -349,15 +349,15 @@ WITH spec(j) AS (SELECT
   ',["m106_sales_activities","col","sales_activities",["id","account_id","appointment_id","kind","body","direction","outcome","channel","due_date","assignee_id","done_at","done_by","file_key","file_name","file_type","file_size","record_consent","reminded_at","created_by","created_at"]]') ||
   -- 107. CRM leads, and which lead each appointment belongs to.
   (',["m107_sales_leads","col","sales_leads",["id","account_id","stage","first_name","last_name","phone","email","street","city","state","zip","services","source","notes","owner_id","created_by","created_at","updated_at","stage_at"]]' ||
-  ',["m107_sales_lead_links","col","sales_lead_links",["appointment_id","lead_id","account_id","linked_at"]]') ||
+  ',["m107_sales_lead_links","col","sales_lead_links",["appointment_id","lead_id","account_id","linked_at"]]')) ||
   -- 108. CRM sales appointments on their own Google calendar.
-  (',["m108_gcal_sales","col","gcal_sales",["user_id","sales_on","calendar_id","last_synced_at","last_error"]]' ||
+  ((',["m108_gcal_sales","col","gcal_sales",["user_id","sales_on","calendar_id","last_synced_at","last_error"]]' ||
   ',["m108_gcal_sales_events","col","gcal_sales_events",["user_id","appointment_id","event_id","fingerprint","synced_at"]]') ||
   -- 109. Contacting a lead from the CRM, and consent asked of a lead directly.
   (',["m109_lead_messages","col","lead_messages",["id","account_id","lead_id","channel","direction","subject","body","to_addr","status","error","outcome","reply_token","sent_by","read_at","mailed_at","created_at"]]' ||
-  ',["m109_sales_lead_consents","col","sales_lead_consents",["lead_id","account_id","email","phone","text","script_version","captured_by","captured_at"]]') ||
+  ',["m109_sales_lead_consents","col","sales_lead_consents",["lead_id","account_id","email","phone","text","script_version","captured_by","captured_at"]]')) ||
   -- 110. Deals, opt-outs, templates and sequences.
-  (',["m110_sales_deals","col","sales_deals",["appointment_id","account_id","amount_cents","expected_close","lost_reason","lost_note","updated_by","updated_at"]]' ||
+  ((',["m110_sales_deals","col","sales_deals",["appointment_id","account_id","amount_cents","expected_close","lost_reason","lost_note","updated_by","updated_at"]]' ||
   ',["m110_lead_opt_outs","col","lead_opt_outs",["lead_id","account_id","unsubscribed_at","dnc_at","dnc_by","dnc_reason","updated_at"]]' ||
   ',["m110_lead_unsub_tokens","col","lead_unsub_tokens",["token","lead_id","account_id","created_at"]]' ||
   ',["m110_crm_templates","col","crm_templates",["id","account_id","name","subject","body","created_by","created_at","updated_at"]]' ||
@@ -400,7 +400,11 @@ WITH spec(j) AS (SELECT
   ',["m119_crew_event_invites","col","crew_event_invites",["event_id","company_id","response","responded_at","responded_by","emailed_at","invited_at"]]' ||
   -- 120. The website form's words.
   ',["m120_web_form_settings","col","web_form_settings",["account_id","intro","consent_text","thanks","services","updated_by","updated_at"]]' ||
-  ',["m120_web_consent_texts","col","web_consent_texts",["account_id","hash","text","first_seen"]]')) ||
+  ',["m120_web_consent_texts","col","web_consent_texts",["account_id","hash","text","first_seen"]]') ||
+  -- 121. Contact channels: call, text, Messenger and WhatsApp, and their hours.
+  (',["m121_contact_channels","col","contact_channels",["account_id","settings","text_number","whatsapp_number","messenger_page_id","messenger_token_enc","text_hook_at","text_hook_error","updated_by","updated_at"]]' ||
+  ',["m121_lead_handles","col","lead_handles",["account_id","channel","handle","lead_id","created_at"]]' ||
+  ',["m121_channel_inbound","col","channel_inbound",["provider_id","account_id","lead_message_id","received_at"]]'))) ||
   ']'),
 want(name, kind, on_, cols) AS (
   SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'),
