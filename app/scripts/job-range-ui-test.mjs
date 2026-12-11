@@ -129,6 +129,15 @@ try {
   await wait(700);
   t.ck("the day opens the choice of an open slot or a new job",
     await m.page.evaluate(() => [...document.querySelectorAll(".modal .ac-card")].some((b) => /Create a new job/.test(b.innerText))), "");
+  // Both choices run to the modal's own right margin: the account chooser's
+  // ".ac-card{max-width:440px}" once capped them short of it.
+  const fit = await m.page.evaluate(() => {
+    const box = document.querySelector(".modal .assign-choice");
+    const cards = [...document.querySelectorAll(".modal .assign-choice .ac-card")];
+    const r = box?.getBoundingClientRect();
+    return { n: cards.length, gaps: cards.map((c) => Math.round(r.right - c.getBoundingClientRect().right)), wide: r && Math.round(r.width) };
+  });
+  t.ck("both choices fill the modal's width", fit.n === 2 && fit.gaps.every((g) => Math.abs(g) <= 1) && fit.wide > 460, JSON.stringify(fit));
   await m.page.evaluate(() => [...document.querySelectorAll(".modal .ac-card")]
     .find((b) => /Create a new job/.test(b.innerText))?.click());
   await wait(700);

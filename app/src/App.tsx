@@ -57284,7 +57284,7 @@ button.mc-title:hover{text-decoration:underline}
 
 /* assign: choose existing vs new */
 .assign-choice{display:flex;flex-direction:column;gap:10px;margin-bottom:16px}
-.ac-card{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:3px;
+.assign-choice .ac-card{max-width:none;width:100%;box-sizing:border-box;position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:3px;
   border:1px solid var(--line);background:var(--card);border-radius:12px;padding:16px 44px 16px 16px;cursor:pointer;text-align:left}
 .ac-card:hover:not(:disabled){border-color:var(--brand);background:#f7faf8}
 .ac-card:disabled{opacity:.5;cursor:not-allowed}
