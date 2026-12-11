@@ -385,7 +385,8 @@
     "test:viewascompany": "node --no-warnings scripts/viewas-company-test.mjs",
     "test:seqbuilder": "node --no-warnings scripts/seq-builder-ui-test.mjs",
     "test:channels": "node --no-warnings scripts/contact-channels-test.mjs",
-    "test:channelsui": "node --no-warnings scripts/contact-channels-ui-test.mjs"
+    "test:channelsui": "node --no-warnings scripts/contact-channels-ui-test.mjs",
+    "test:rostergaps": "node scripts/roster-gaps-ui-test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.116.0",

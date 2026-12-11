@@ -323,8 +323,17 @@ const SORTS = [
   { id: "completed", label: "Jobs completed (most)" },
   { id: "accept", label: "Accept rate (high → low)" },
   { id: "crew", label: "Crew size (largest)" },
+  { id: "gaps", label: "Compliance gaps (fewest)" },
   { id: "name", label: "Company name (A → Z)" },
   { id: "distance", label: "Distance (nearest)" },
+];
+// Compliance gaps, fewest first: the same complianceGaps the card's amber bar
+// counts, so the filter and the card cannot disagree.
+const GAP_TIERS = [
+  { id: "0", label: "No gaps", test: (n) => n === 0 },
+  { id: "1", label: "1 gap", test: (n) => n === 1 },
+  { id: "2", label: "2 gaps", test: (n) => n === 2 },
+  { id: "3", label: "3 or more", test: (n) => n >= 3 },
 ];
 const DONE_TIERS = [
   { id: "0", label: "None yet", test: (n) => n === 0 },
@@ -2738,6 +2747,7 @@ export default function SubSub() {
   const [fCrew, setFCrew] = useState([]);
   const [fAvail, setFAvail] = useState([]);
   const [readyOnly, setReadyOnly] = useState(false);
+  const [fGaps, setFGaps] = useState([]);
   const [autoOnly, setAutoOnly] = useState(false);
   const [jobPhase, setJobPhase] = useState("active");
   // List or calendar. Remembered, because it is a way of working rather than
@@ -3385,6 +3395,7 @@ export default function SubSub() {
         if (!fAvail.includes(state)) return false;
       }
       if (readyOnly && !(s.bond && s.insurance && s.contract)) return false;
+      if (fGaps.length && !fGaps.some((id) => GAP_TIERS.find((t) => t.id === id)?.test(complianceGaps(s).length))) return false;
       if (autoOnly && !s.autoSchedule) return false;
       if (fEarn.length || fDone.length) {
         const st = contractorStats(s, jobs);
@@ -3418,6 +3429,7 @@ export default function SubSub() {
       case "completed": sorted.sort((a, b) => st(b).completed - st(a).completed); break;
       case "accept":    sorted.sort((a, b) => acceptRate(b) - acceptRate(a)); break;
       case "crew":      sorted.sort((a, b) => headCount(b) - headCount(a)); break;
+      case "gaps":      sorted.sort((a, b) => (complianceGaps(a).length - complianceGaps(b).length) || a.company.localeCompare(b.company)); break;
       case "name":      sorted.sort((a, b) => a.company.localeCompare(b.company)); break;
       case "distance":  sorted.sort(byDistance); break;
       default:
@@ -3429,15 +3441,15 @@ export default function SubSub() {
           (b.rating - a.rating));
     }
     return sorted;
-  }, [subs, fProperty, fCats, fCaps, fAreas, fRatings, minRating, fCrew, fAvail, readyOnly, autoOnly, fEarn, fDone, jobs, query, jobZip, inRangeOnly, sortBy]);
+  }, [subs, fProperty, fCats, fCaps, fAreas, fRatings, minRating, fCrew, fAvail, readyOnly, fGaps, autoOnly, fEarn, fDone, jobs, query, jobZip, inRangeOnly, sortBy]);
 
   const clearFilters = () => {
     setQuery(""); setFCats([]); setFCaps([]); setFAreas([]); setFRatings([]); setFCrew([]); setFAvail([]);
-    setReadyOnly(false); setAutoOnly(false); setFEarn([]); setFDone([]); setJobZip(""); setInRangeOnly(false);
+    setReadyOnly(false); setFGaps([]); setAutoOnly(false); setFEarn([]); setFDone([]); setJobZip(""); setInRangeOnly(false);
     setFProperty("");
   };
   const activeCount = fCats.length + fCaps.length + fAreas.length + fRatings.length +
-    fCrew.length + fAvail.length + fEarn.length + fDone.length + (readyOnly ? 1 : 0) + (autoOnly ? 1 : 0) + (query.trim() ? 1 : 0) +
+    fCrew.length + fAvail.length + fEarn.length + fDone.length + (readyOnly ? 1 : 0) + fGaps.length + (autoOnly ? 1 : 0) + (query.trim() ? 1 : 0) +
     (jobZip ? 1 : 0) + (inRangeOnly ? 1 : 0) + (fProperty ? 1 : 0);
 
   // --- Jobs: a job has multiple trades, each trade gets its own contractor ---
@@ -7748,6 +7760,7 @@ export default function SubSub() {
             <MultiSelect label="Crew size" icon={Users} options={CREW_TIERS} selected={fCrew} onChange={setFCrew} />
             <MultiSelect label="Earnings" icon={Target} options={EARN_TIERS} selected={fEarn} onChange={setFEarn} />
             <MultiSelect label="Jobs completed" icon={CheckCircle2} options={DONE_TIERS} selected={fDone} onChange={setFDone} />
+            <MultiSelect label="Compliance gaps" icon={Shield} options={GAP_TIERS} selected={fGaps} onChange={setFGaps} />
             <MultiSelect label="Availability" icon={Clock}
               options={[{ id: "available", label: "Available" }, { id: "unavailable", label: "Not available" }]}
               selected={fAvail} onChange={setFAvail} />
@@ -7983,15 +7996,21 @@ export default function SubSub() {
                       <DocPill ok={s.insurance} label="Insurance" />
                       <DocPill ok={s.contract} label="Contract" />
                     </div>
-                    <div className="card-actions" onClick={(e) => e.stopPropagation()}>
-                      <button className="mini primary" onClick={() => setAssignSub({ sub: s })}><Calendar size={13} /> Assign</button>
-                    </div>
-                    {!ready && (
-                      <div className="req-docs-bar" onClick={(e) => e.stopPropagation()}>
-                        <span className="rd-text"><AlertTriangle size={12} /> {complianceGaps(s).length} compliance gap{complianceGaps(s).length > 1 ? "s" : ""}</span>
-                        <button className="rd-btn" onClick={() => requestDocs(s)}><Mail size={12} /> Request docs</button>
+                    {/* The foot sits at the bottom of every card, and Assign is
+                        its last line, so the buttons line up across a row
+                        whatever is above them. The gaps bar goes above Assign
+                        for the same reason. */}
+                    <div className="card-foot">
+                      {!ready && (
+                        <div className="req-docs-bar" onClick={(e) => e.stopPropagation()}>
+                          <span className="rd-text"><AlertTriangle size={12} /> {complianceGaps(s).length} compliance gap{complianceGaps(s).length > 1 ? "s" : ""}</span>
+                          <button className="rd-btn" onClick={() => requestDocs(s)}><Mail size={12} /> Request docs</button>
+                        </div>
+                      )}
+                      <div className="card-actions" onClick={(e) => e.stopPropagation()}>
+                        <button className="mini primary" onClick={() => setAssignSub({ sub: s })}><Calendar size={13} /> Assign</button>
                       </div>
-                    )}
+                    </div>
                   </div>
                 );
               })}
@@ -54263,6 +54282,9 @@ button.pack-ad-btn:disabled{opacity:.6;cursor:default}
 .doc-pill{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:600;padding:3px 8px;border-radius:6px}
 .doc-ok{background:#e8f2ea;color:#1f6b4a}.doc-missing{background:#faece7;color:var(--red)}
 .card-actions{display:flex;gap:7px}
+.grid:not(.rows) > .card{display:flex;flex-direction:column}
+.card-foot{margin-top:auto;padding-top:12px;display:flex;flex-direction:column;gap:10px}
+.card-foot .req-docs-bar{margin-top:0}
 .mini{flex:1;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:12.5px;font-weight:600;padding:8px;border-radius:8px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:5px}
 .mini:hover{background:var(--paper)}
 .mini.primary{background:var(--brand);color:#fff;border-color:var(--brand)}
@@ -61017,6 +61039,10 @@ button.job-insp:hover{border-color:#2f5577}
 .msg-edit .mp-head{display:flex;flex-direction:column;gap:6px}
 .mp-subject{min-height:44px;padding:0 12px;font:600 15px Inter,sans-serif;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);width:100%}
 .mp-body-edit{display:block;width:100%;border:0;border-top:1px solid var(--line);padding:14px;font:14px/1.5 ui-monospace,Menlo,monospace;background:var(--card);color:var(--ink);resize:vertical}
+/* The message box fills the preview. It shares the msg-edit class with the
+   conversation's own edit box, whose textarea rule (420px) is more specific
+   and was squeezing this one to the left. */
+.msg-preview.msg-edit .mp-body-edit{width:100%;max-width:none;box-sizing:border-box;border-radius:0}
 @media (max-width:560px){.mp-subject,.mp-body-edit{font-size:16px}}
 .w9-blank{display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:600;color:var(--brand);text-decoration:underline;text-underline-offset:2px;min-height:28px}
 .cpack-w9{margin:10px 0 0;font-size:13.5px;color:var(--ink-soft)}

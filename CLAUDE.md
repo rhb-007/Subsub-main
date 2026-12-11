@@ -19905,6 +19905,24 @@ refactor.
   buttons and one added late. Ignoring `data-channels` fails one assertion, and
   the screen not writing the list fails one.
 
+- **THE ROSTER FILTERS AND SORTS BY COMPLIANCE GAPS, ITS CARDS PUT ASSIGN ON
+  ONE LINE, AND THE DOCUMENT REQUEST'S MESSAGE BOX FILLS ITS PREVIEW.** Three
+  reports in one message.
+  - **Compliance gaps** is a filter (No gaps, 1 gap, 2 gaps, 3 or more) and a
+    sort, *Compliance gaps (fewest)*. Both read `complianceGaps`, the count the
+    card's amber bar shows (`GAP_TIERS`).
+  - **Assign sits at the foot of every card.** In the Cards view a card is a
+    flex column, and `.card-foot` (`margin-top:auto`) holds the compliance gaps
+    bar and then Assign, so the buttons line up across a row. The gaps bar moved
+    above Assign. The rule is scoped to `.grid:not(.rows)`, because the Lines
+    view's rows are `.card` too and went 356px tall under it.
+  - **The message box was 420px inside a 508px preview** on a desktop: the
+    conversation's `.msg-edit textarea{width:min(420px,70vw)}` matched it through
+    the shared `msg-edit` class and outranked `.mp-body-edit`. A rule scoped to
+    `.msg-preview.msg-edit` sets it back to full width.
+  `test:rostergaps` (16); dropping the filter, the card column or the width rule
+  each fails its own assertion.
+
 ## Working here`. A rename inside one function is scoped to that
   function's line range, and the diff is read back afterwards.
 
