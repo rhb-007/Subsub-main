@@ -321,70 +321,131 @@ const ICONS = {
 const icon = (id) => `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="currentColor">${ICONS[id]}</svg>`;
 
 // What the snippet draws, as data, so the screen's preview and the tests can
-// read the same thing the website gets.
-export function contactWidgetItems(settings) {
+// read the same thing the website gets. `only` narrows it to the channels a
+// pasted module asked for; a channel that is switched off never draws, asked
+// for or not.
+export const CHANNEL_ORDER = ["call", "text", "messenger", "whatsapp"];
+export function contactWidgetItems(settings, only) {
   const s = settings || defaultChannelSettings();
+  const want = Array.isArray(only) ? new Set(only) : null;
   const items = [];
   if (s.call?.on) items.push({ id: "call", href: telLink(s.call.number), ...CONTACT_CHANNELS.call, afterHours: s.call.afterHours });
   if (s.text?.on) items.push({ id: "text", href: smsLink(s.text.number), ...CONTACT_CHANNELS.text });
   if (s.messenger?.on) items.push({ id: "messenger", href: messengerLink(s.messenger), ...CONTACT_CHANNELS.messenger });
   if (s.whatsapp?.on) items.push({ id: "whatsapp", href: waLink(s.whatsapp.number), ...CONTACT_CHANNELS.whatsapp });
-  return items;
+  return want ? items.filter((i) => want.has(i.id)) : items;
 }
 
-export function contactWidgetParts(settings) {
-  const items = contactWidgetItems(settings);
-  if (!items.length) return null;
+// What a checkbox list on the screen turns into: the channels in their fixed
+// order, unknown words dropped. Empty or missing means every channel.
+export function channelList(v) {
+  const raw = Array.isArray(v) ? v : String(v ?? "").split(/[\s,]+/);
+  const set = new Set(raw.map((x) => String(x).toLowerCase()));
+  const out = CHANNEL_ORDER.filter((id) => set.has(id));
+  return out.length ? out : null;
+}
+
+const MARK_TOKEN = "__SUBSUB_MARK__";
+const opensNew = (id) => (id === "messenger" || id === "whatsapp" ? ' target="_blank" rel="noopener"' : "");
+
+function moduleMarkup(items, mark = MARK_TOKEN) {
   const call = items.find((i) => i.id === "call");
   const msgs = items.filter((i) => i.id !== "call");
-  const row = (i, cls) => `<a class="ssc-item ${cls}" href="${esc(i.href)}"${i.id === "messenger" || i.id === "whatsapp" ? ' target="_blank" rel="noopener"' : ""} data-ssc="${i.id}">`
+  const row = (i, cls) => `<a class="ssc-item ${cls}" href="${esc(i.href)}"${opensNew(i.id)} data-ssc="${i.id}">`
     + `<span class="ssc-ico">${icon(i.id)}</span><span class="ssc-txt"><span class="ssc-lbl">${esc(i.label)}</span><span class="ssc-sub">${esc(i.sub)}</span></span></a>`;
-  const markup = `<div id="subsub-contact" class="ssc">
+  return `<div class="ssc subsub-contact">
   <div class="ssc-status"><span class="ssc-dot"></span><span class="ssc-avail"></span></div>
   ${call ? row(call, "ssc-call") : ""}
   ${msgs.length ? `${call ? '<div class="ssc-or">Or message us on</div>' : ""}<div class="ssc-msgs${call ? " ssc-under" : ""}">${msgs.map((i) => row(i, "ssc-msg")).join("")}</div>` : ""}
-  <a class="ssc-by" href="https://subsub.work" target="_blank" rel="noopener" aria-label="Powered by SubSub CRM">Powered by ${SUBSUB_MARK_SVG.trim()}<span class="ssc-rule" aria-hidden="true"></span><span>CRM</span></a>
+  <a class="ssc-by" href="https://subsub.work" target="_blank" rel="noopener" aria-label="Powered by SubSub CRM">Powered by ${mark}<span class="ssc-rule" aria-hidden="true"></span><span>CRM</span></a>
 </div>`;
-  // Every rule scoped under the box, and colors inherited from the page it
-  // sits on, so it reads as part of their site rather than ours.
-  const css = `#subsub-contact{font:inherit;color:inherit;max-width:420px;container-type:inline-size}
-#subsub-contact *{box-sizing:border-box}
-#subsub-contact .ssc-status{display:flex;align-items:center;gap:10px;font-size:13px;letter-spacing:.14em;text-transform:uppercase;font-weight:700;margin:0 0 18px}
-#subsub-contact .ssc-dot{width:12px;height:12px;border-radius:50%;background:#4ade80;box-shadow:0 0 0 4px rgba(74,222,128,.18);flex:none}
-#subsub-contact.ssc-away .ssc-dot{background:#f5a524;box-shadow:0 0 0 4px rgba(245,165,36,.18)}
-#subsub-contact .ssc-status .ssc-avail{color:#4ade80}
-#subsub-contact.ssc-away .ssc-status .ssc-avail{color:#f5a524}
-#subsub-contact .ssc-item{display:flex;align-items:center;gap:16px;color:inherit;text-decoration:none;padding:8px 0;min-height:56px}
-#subsub-contact .ssc-ico{width:52px;height:52px;border-radius:50%;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 30%,transparent);display:flex;align-items:center;justify-content:center;flex:none}
-#subsub-contact .ssc-msg .ssc-ico{width:42px;height:42px;border-radius:10px}
-#subsub-contact .ssc-txt{display:flex;flex-direction:column;gap:2px;min-width:0}
-#subsub-contact .ssc-lbl{font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-size:16px}
-#subsub-contact .ssc-sub{opacity:.7;font-size:15px}
-#subsub-contact .ssc-item:hover .ssc-lbl{text-decoration:underline}
-#subsub-contact .ssc-or{font-size:12px;letter-spacing:.16em;text-transform:uppercase;opacity:.6;font-weight:700;margin:10px 0 4px 68px}
-#subsub-contact .ssc-under{margin-left:26px;padding-left:16px;border-left:1px solid color-mix(in srgb,currentColor 25%,transparent)}
-#subsub-contact .ssc-call.ssc-closed{display:none}
-#subsub-contact .ssc-by{display:inline-flex;align-items:center;gap:7px;margin-top:18px;font-size:11px;opacity:.55;color:inherit;text-decoration:none}
-#subsub-contact .ssc-by svg{height:11px;width:auto}
-#subsub-contact .ssc-rule{width:1px;height:11px;background:currentColor;opacity:.6}
-@container (max-width:340px){#subsub-contact .ssc-under{margin-left:0;padding-left:12px}#subsub-contact .ssc-or{margin-left:0}}`;
-  return { markup, css, items };
 }
 
-// The script the pasted snippet loads. The hours are worked out in the
-// visitor's browser at load, so "Available now" is true when it is read.
+// Every rule scoped under the box, and colors inherited from the page it
+// sits on, so it reads as part of their site rather than ours.
+const MODULE_CSS = `.subsub-contact{font:inherit;color:inherit;max-width:420px;container-type:inline-size}
+.subsub-contact *{box-sizing:border-box}
+.subsub-contact .ssc-status{display:flex;align-items:center;gap:10px;font-size:13px;letter-spacing:.14em;text-transform:uppercase;font-weight:700;margin:0 0 18px}
+.subsub-contact .ssc-dot{width:12px;height:12px;border-radius:50%;background:#4ade80;box-shadow:0 0 0 4px rgba(74,222,128,.18);flex:none}
+.subsub-contact.ssc-away .ssc-dot{background:#f5a524;box-shadow:0 0 0 4px rgba(245,165,36,.18)}
+.subsub-contact .ssc-status .ssc-avail{color:#4ade80}
+.subsub-contact.ssc-away .ssc-status .ssc-avail{color:#f5a524}
+.subsub-contact .ssc-item{display:flex;align-items:center;gap:16px;color:inherit;text-decoration:none;padding:8px 0;min-height:56px}
+.subsub-contact .ssc-ico{width:52px;height:52px;border-radius:50%;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 30%,transparent);display:flex;align-items:center;justify-content:center;flex:none}
+.subsub-contact .ssc-msg .ssc-ico{width:42px;height:42px;border-radius:10px}
+.subsub-contact .ssc-txt{display:flex;flex-direction:column;gap:2px;min-width:0}
+.subsub-contact .ssc-lbl{font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-size:16px}
+.subsub-contact .ssc-sub{opacity:.7;font-size:15px}
+.subsub-contact .ssc-item:hover .ssc-lbl{text-decoration:underline}
+.subsub-contact .ssc-or{font-size:12px;letter-spacing:.16em;text-transform:uppercase;opacity:.6;font-weight:700;margin:10px 0 4px 68px}
+.subsub-contact .ssc-under{margin-left:26px;padding-left:16px;border-left:1px solid color-mix(in srgb,currentColor 25%,transparent)}
+.subsub-contact .ssc-call.ssc-closed{display:none}
+.subsub-contact .ssc-by{display:inline-flex;align-items:center;gap:7px;margin-top:18px;font-size:11px;opacity:.55;color:inherit;text-decoration:none}
+.subsub-contact .ssc-by svg{height:11px;width:auto}
+.subsub-contact .ssc-rule{width:1px;height:11px;background:currentColor;opacity:.6}
+@container (max-width:340px){.subsub-contact .ssc-under{margin-left:0;padding-left:12px}.subsub-contact .ssc-or{margin-left:0}}`;
+
+export function contactWidgetParts(settings, only) {
+  const items = contactWidgetItems(settings, only);
+  if (!items.length) return null;
+  return { markup: moduleMarkup(items, SUBSUB_MARK_SVG.trim()), css: MODULE_CSS, items };
+}
+
+// One channel as a button of its own, for a header, a hero or a footer. It is
+// a plain link: a tap opens the phone, the messages app, Messenger or
+// WhatsApp, exactly as the module's row does.
+export const BUTTON_LABELS = { call: "Call us", text: "Text us", messenger: "Messenger", whatsapp: "WhatsApp" };
+const BUTTON_CSS = `.subsub-btn{display:inline-flex;align-items:center;gap:10px;min-height:44px;padding:11px 20px;border-radius:8px;font:inherit;font-weight:700;font-size:15px;line-height:1.2;text-decoration:none;background:var(--ssb-bg,#16241d);color:var(--ssb-fg,#fff);border:1px solid var(--ssb-bg,#16241d);cursor:pointer;white-space:nowrap}
+.subsub-btn svg{width:20px;height:20px;flex:none}
+.subsub-btn:hover{filter:brightness(1.1)}
+.subsub-btn:focus-visible{outline:2px solid var(--ssb-bg,#16241d);outline-offset:3px}
+.subsub-btn.ssb-outline{background:transparent;color:var(--ssb-bg,currentColor);border-color:currentColor}
+.subsub-btn.ssc-closed{display:none}`;
+
+function buttonMarkup(item) {
+  return `<a class="subsub-btn ssb-${item.id}" href="${esc(item.href)}"${opensNew(item.id)} data-ssb="${item.id}">${icon(item.id)}<span>${esc(BUTTON_LABELS[item.id])}</span></a>`;
+}
+
+export function contactButtonParts(settings, id) {
+  const item = contactWidgetItems(settings, [id])[0];
+  if (!item) return null;
+  return { markup: buttonMarkup(item), css: BUTTON_CSS, item };
+}
+
+// Every combination of the channels switched on, keyed by the list it is for,
+// so a pasted module draws the same markup the preview does rather than a
+// second copy of it assembled in the visitor's browser. Four channels make at
+// most fifteen, and the SubSub mark is sent once rather than in each.
+function moduleVariants(settings) {
+  const on = contactWidgetItems(settings);
+  const out = {};
+  for (let mask = 1; mask < 1 << on.length; mask++) {
+    const pick = on.filter((_, i) => mask & (1 << i));
+    out[pick.map((i) => i.id).join(",")] = moduleMarkup(pick);
+  }
+  return out;
+}
+
+// The script every pasted snippet loads. It fills a module box
+// (data-subsub-contact, or the older id="subsub-contact") with the channels it
+// lists, and a button box (data-subsub-button="text") with that one channel.
+// The hours are worked out in the visitor's browser at load, so "Available
+// now" is true when it is read.
 export function contactWidgetLoaderJs(settings) {
-  const p = contactWidgetParts(settings);
-  if (!p) return "/* SubSub: no contact channels are switched on */";
+  const on = contactWidgetItems(settings);
+  if (!on.length) return "/* SubSub: no contact channels are switched on */";
   const safe = (x) => JSON.stringify(x).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
   const s = settings;
-  const cfg = { hours: s.hours, afterHours: s.call?.afterHours !== false };
+  const cfg = { hours: s.hours, afterHours: s.call?.afterHours !== false, order: on.map((i) => i.id) };
+  const buttons = {};
+  for (const i of on) buttons[i.id] = buttonMarkup(i);
   return `/* SubSub contact channels. Built from your SubSub settings each time it loads. */
 (function () {
-  if (window.__subsubContact) return;
-  window.__subsubContact = true;
-  var MARKUP = ${safe(p.markup)};
-  var CSS = ${safe(p.css)};
+  if (window.__subsubContact) { window.__subsubContact(); return; }
+  var MODULES = ${safe(moduleVariants(settings))};
+  var BUTTONS = ${safe(buttons)};
+  var MARK = ${safe(SUBSUB_MARK_SVG.trim())};
+  var CSS = ${safe(MODULE_CSS + "\n" + BUTTON_CSS)};
   var CFG = ${safe(cfg)};
   var DAYS = ["sun","mon","tue","wed","thu","fri","sat"];
   var NAMES = {sun:"Sunday",mon:"Monday",tue:"Tuesday",wed:"Wednesday",thu:"Thursday",fri:"Friday",sat:"Saturday"};
@@ -401,30 +462,52 @@ export function contactWidgetLoaderJs(settings) {
       return {open:false,text:"Away now · back "+(k===0?clock(x.open):k===1?"tomorrow at "+clock(x.open):NAMES[id]+" at "+clock(x.open))};}
     return {open:false,text:"Away now"};
   }
-  function build(mount) {
-    var box = document.createElement("div");
-    box.innerHTML = MARKUP;
-    var root = box.firstElementChild;
-    root.setAttribute("data-ss-built", "1");
-    if (!document.getElementById("subsub-contact-style")) {
-      var st = document.createElement("style");
-      st.id = "subsub-contact-style";
-      st.textContent = CSS;
-      (document.head || document.documentElement).appendChild(st);
-    }
-    var s = status();
-    root.querySelector(".ssc-avail").textContent = s.text;
-    if (!s.open) {
-      root.className += " ssc-away";
-      var c = root.querySelector(".ssc-call");
-      if (c && !CFG.afterHours) c.className += " ssc-closed";
-    }
-    mount.parentNode.replaceChild(root, mount);
+  function style(){
+    if (document.getElementById("subsub-contact-style")) return;
+    var st = document.createElement("style");
+    st.id = "subsub-contact-style";
+    st.textContent = CSS;
+    (document.head || document.documentElement).appendChild(st);
+  }
+  function el(html){var b=document.createElement("div");b.innerHTML=html;return b.firstElementChild;}
+  function wanted(m){
+    var raw=(m.getAttribute("data-channels")||"").toLowerCase().split(/[\\s,]+/),out=[];
+    for (var i=0;i<CFG.order.length;i++) if(raw.indexOf(CFG.order[i])>=0) out.push(CFG.order[i]);
+    return out.length?out:CFG.order;
+  }
+  var HEX=/^#[0-9a-fA-F]{6}$/;
+  function buildModule(m){
+    var html=MODULES[wanted(m).join(",")];
+    m.setAttribute("data-ss-built","1");
+    if(!html){m.parentNode.removeChild(m);return;}
+    var root=el(html.replace("${MARK_TOKEN}",MARK));
+    root.setAttribute("data-ss-built","1");
+    var s=status();
+    root.querySelector(".ssc-avail").textContent=s.text;
+    if(!s.open){root.className+=" ssc-away";var c=root.querySelector(".ssc-call");if(c&&!CFG.afterHours)c.className+=" ssc-closed";}
+    m.parentNode.replaceChild(root,m);
+  }
+  function buildButton(m){
+    var id=String(m.getAttribute("data-subsub-button")||"").toLowerCase(),html=BUTTONS[id];
+    m.setAttribute("data-ss-built","1");
+    if(!html){m.parentNode.removeChild(m);return;}
+    var root=el(html);
+    root.setAttribute("data-ss-built","1");
+    var bg=m.getAttribute("data-color"),fg=m.getAttribute("data-text-color");
+    if(bg&&HEX.test(bg))root.style.setProperty("--ssb-bg",bg);
+    if(fg&&HEX.test(fg))root.style.setProperty("--ssb-fg",fg);
+    if(m.getAttribute("data-style")==="outline")root.className+=" ssb-outline";
+    if(id==="call"&&!CFG.afterHours&&!status().open)root.className+=" ssc-closed";
+    m.parentNode.replaceChild(root,m);
   }
   function scan() {
-    var m = document.getElementById("subsub-contact");
-    if (m && !m.getAttribute("data-ss-built") && m.parentNode) build(m);
+    style();
+    var list=document.querySelectorAll("#subsub-contact:not([data-ss-built]),[data-subsub-contact]:not([data-ss-built])");
+    for (var i=0;i<list.length;i++) if(list[i].parentNode) buildModule(list[i]);
+    var bl=document.querySelectorAll("[data-subsub-button]:not([data-ss-built])");
+    for (var j=0;j<bl.length;j++) if(bl[j].parentNode) buildButton(bl[j]);
   }
+  window.__subsubContact = scan;
   scan();
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", scan);
   if (window.MutationObserver) new MutationObserver(scan).observe(document.documentElement, { childList: true, subtree: true });
@@ -432,5 +515,17 @@ export function contactWidgetLoaderJs(settings) {
 `;
 }
 
-export const contactSnippet = (subdomain, apiBase = "https://api.subsub.work") =>
-  `<div id="subsub-contact"></div>\n<script src="${apiBase}/api/public/contact/${subdomain}.js" async></script>`;
+const loaderTag = (subdomain, apiBase) => `<script src="${apiBase}/api/public/contact/${subdomain}.js" async></script>`;
+
+// The module, listing the channels it shows. Every channel ticked writes no
+// list at all, so a channel switched on later joins it by itself.
+export const contactSnippet = (subdomain, apiBase = "https://api.subsub.work", only = null) => {
+  const list = channelList(only);
+  const all = !list || list.length === CHANNEL_ORDER.length;
+  return `<div data-subsub-contact${all ? "" : ` data-channels="${list.join(",")}"`}></div>\n${loaderTag(subdomain, apiBase)}`;
+};
+
+// One button. The loader line is the same script as the module's, so a page
+// carrying both loads it once however many are pasted.
+export const contactButtonSnippet = (subdomain, id, apiBase = "https://api.subsub.work") =>
+  `<span data-subsub-button="${CHANNEL_ORDER.includes(id) ? id : "text"}"></span>\n${loaderTag(subdomain, apiBase)}`;

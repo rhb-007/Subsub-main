@@ -144,7 +144,8 @@ import { rankQuotes, quoteSpread, requestState, stateLabel, quotableSubs,
   MAX_INVITES } from "../shared/quotes.js";
 import { PACK_KINDS, inLink, SHARE_DAYS } from "../shared/docshare.js";
 import { CONTACT_CHANNELS, REPLY_BLOCK_TEXT, MAX_REPLY_BODY, DAY_IDS, DAY_LABELS, US_TIMEZONES, availabilityText,
-  hoursSummary, contactWidgetParts, defaultChannelSettings, MAX_AWAY, DEFAULT_AWAY } from "../shared/contactchannels.js";
+  hoursSummary, contactWidgetParts, defaultChannelSettings, MAX_AWAY, DEFAULT_AWAY,
+  contactWidgetItems, contactButtonParts, contactSnippet, contactButtonSnippet, BUTTON_LABELS } from "../shared/contactchannels.js";
 import { applyFormHtml, applyLink, applyUrl, applyTargetOk, signInUrl, signInButtonHtml, signUpButtonHtml, signUpNote, cleanHomeUrl, HOME_URL_MAX, leadFormHtml, leadFormSnippet, leadFormServiceIds, LEAD_FORM_SERVICES } from "../shared/embed.js";
 import { LOST_REASONS, lostReasonLabel, dollarsToCents, centsText, salesReport, OPT_OUT_TEXT, STOP_TEXT, TEMPLATE_VARS,
   fillTemplate, leadVars, unsubscribePathToken, TEMPLATE_CHANNELS, MAX_TEXT_TEMPLATE, webConsentText, consentWarnings, WEB_INTRO_DEFAULT, WEB_INTRO_MAX, WEB_CONSENT_MAX, WEB_THANKS_DEFAULT, WEB_THANKS_MAX,
@@ -34157,6 +34158,8 @@ function CrmChannels({ subdomain }) {
   const [view, setView] = useState("preview");
   const [bg, setBg] = useState("dark");
   const [copied, setCopied] = useState("");
+  // Which channels the pasted module shows. null is every one switched on.
+  const [pick, setPick] = useState(null);
   const load = async () => {
     try { const r = await api.crmChannels(); setSt(r); setS(r.settings); setLoadErr(null); }
     catch (e) { setLoadErr(e); }
@@ -34188,17 +34191,30 @@ function CrmChannels({ subdomain }) {
     catch (e) { setErr(e); }
     finally { setBusy(false); }
   };
-  const parts = contactWidgetParts(s);
+  const onItems = contactWidgetItems(s);
+  const pickList = pick ? onItems.map((i) => i.id).filter((id) => pick.includes(id)) : null;
+  const parts = contactWidgetParts(s, pickList || undefined);
   const status = availabilityText(s.hours);
+  const pageCss = `body{margin:0;padding:28px 24px;font:15px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;${bg === "dark" ? "color:#f2f2f2;background:#121212" : "color:#16241d;background:#fff"}}`;
   const previewHtml = parts ? `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<style>body{margin:0;padding:28px 24px;font:15px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;${bg === "dark" ? "color:#f2f2f2;background:#121212" : "color:#16241d;background:#fff"}}</style>
+<style>${pageCss}</style>
 <style>${parts.css}</style></head><body>${parts.markup.replace('<span class="ssc-avail"></span>', `<span class="ssc-avail">${status}</span>`)
-    .replace('class="ssc"', `class="ssc${status.startsWith("Away") ? " ssc-away" : ""}"`)}</body></html>` : "";
-  const snippet = st.snippet || "";
-  const copy = async () => {
-    try { await navigator.clipboard.writeText(snippet); setCopied("yes"); setTimeout(() => setCopied(""), 2200); }
-    catch { setCopied("no"); setTimeout(() => setCopied(""), 3000); }
+    .replace('class="ssc subsub-contact"', `class="ssc subsub-contact${status.startsWith("Away") ? " ssc-away" : ""}"`)}</body></html>` : "";
+  // The address the server built its own line from, so the lines on this
+  // screen load the same script it would.
+  const where = /src="(https?:\/\/[^"]+?)\/api\/public\/contact\/([a-z0-9-]+)\.js"/.exec(st.snippet || "");
+  const apiBase = where?.[1], sub = where?.[2] || subdomain;
+  const snippet = where && parts ? contactSnippet(sub, apiBase, pickList) : "";
+  const togglePick = (id) => setPick((p) => {
+    const cur = p || onItems.map((i) => i.id);
+    const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+    return next.length === onItems.length ? null : next;
+  });
+  const copyText = async (text, key) => {
+    try { await navigator.clipboard.writeText(text); setCopied(`${key}:yes`); setTimeout(() => setCopied(""), 2200); }
+    catch { setCopied(`${key}:no`); setTimeout(() => setCopied(""), 3000); }
   };
+  const copy = () => copyText(snippet, "module");
   const tog = (path, label, on, extraProps = {}) => (
     <label className="fld-check"><input type="checkbox" checked={!!on} onChange={(e) => set(path, e.target.checked)} {...extraProps} /> {label}</label>
   );
@@ -34301,7 +34317,21 @@ function CrmChannels({ subdomain }) {
 
       <section className="lf-step" data-ch-step="site">
         <h4 className="lf-step-h"><span className="lf-step-n">6</span>On your website</h4>
-        {!parts ? <p className="note" data-ch-none>Switch on at least one channel and save to get the code for your website.</p> : (<>
+        {!onItems.length ? <p className="note" data-ch-none>Switch on at least one channel and save to get the code for your website.</p> : (<>
+          <h5 className="ch-sub-h">The contact module</h5>
+          <p className="note">One box with every channel you tick, under whether you're available now.</p>
+          <div className="ch-pick" role="group" aria-label="Channels in the module" data-ch-pick>
+            {onItems.map((i) => {
+              const on = !pickList || pickList.includes(i.id);
+              const last = on && (pickList ? pickList.length : onItems.length) === 1;
+              return (
+                <label key={i.id} className={`ch-pick-opt${on ? " on" : ""}`} data-ch-pick-opt={i.id}>
+                  <input type="checkbox" checked={on} disabled={last} onChange={() => togglePick(i.id)} />
+                  {tt(i.label)}
+                </label>
+              );
+            })}
+          </div>
           <div className="lf-bar">
             <div className="seg-tabs" role="tablist">
               <button type="button" role="tab" aria-selected={view === "preview"} className={view === "preview" ? "on" : ""} data-ch-tab="preview" onClick={() => setView("preview")}><Eye size={13} /> Preview</button>
@@ -34315,12 +34345,34 @@ function CrmChannels({ subdomain }) {
             )}
             <button className="btn-solid lf-copy" data-ch-copy disabled={view !== "code" || !snippet} onClick={copy}
               title={view !== "code" ? "Open The code to copy it" : undefined}>
-              {copied === "yes" ? "Copied" : copied === "no" ? "Couldn't copy" : "Copy the code"}</button>
+              {copied === "module:yes" ? "Copied" : copied === "module:no" ? "Couldn't copy" : "Copy the code"}</button>
           </div>
           {view === "preview"
             ? <iframe className="ecm-prev ch-prev" title="Contact channels preview" sandbox="allow-same-origin" srcDoc={previewHtml} data-ch-preview />
-            : <pre className="lf-code" data-ch-code><code>{snippet}</code></pre>}
-          <p className="note">Paste these lines where you want the buttons. It takes your website's own font and colors, and whatever you save here shows there within five minutes. The preview shows what's saved on this screen, before you save it.</p>
+            : snippet ? <pre className="lf-code" data-ch-code><code>{snippet}</code></pre>
+              : <p className="note">Save first, then the code appears here.</p>}
+          <p className="note">Paste these lines where you want the box. It takes your website's own font and colors, and whatever you save here shows there within five minutes. A channel you switch on later joins it by itself when every channel is ticked.</p>
+
+          <h5 className="ch-sub-h">Buttons, one per channel</h5>
+          <p className="note">For a header, a banner or the foot of a page. Each is its own two lines, and a page can carry as many as you like.</p>
+          <div className="ch-btns">
+            {onItems.map((i) => {
+              const bp = contactButtonParts(s, i.id);
+              const code = where ? contactButtonSnippet(sub, i.id, apiBase) : "";
+              const html = `<!doctype html><html><head><meta charset="utf-8"><style>${pageCss}body{padding:18px 16px}</style><style>${bp.css}</style></head><body>${bp.markup}</body></html>`;
+              const k = `btn-${i.id}`;
+              return (
+                <div key={i.id} className="ch-btn-card" data-ch-btn={i.id}>
+                  <div className="ch-btn-head"><b>{tt(BUTTON_LABELS[i.id])}</b><span className="note">{tt(i.label)}</span></div>
+                  <iframe className="ch-btn-prev" title={`${BUTTON_LABELS[i.id]} button preview`} sandbox="allow-same-origin" srcDoc={html} />
+                  {code ? <pre className="lf-code ch-btn-code"><code>{code}</code></pre> : <p className="note">Save first, then the code appears here.</p>}
+                  <button className="btn-ghost" data-ch-btn-copy={i.id} disabled={!code} onClick={() => copyText(code, k)}>
+                    <Copy size={14} /> {copied === `${k}:yes` ? "Copied" : copied === `${k}:no` ? "Couldn't copy" : "Copy the code"}</button>
+                </div>
+              );
+            })}
+          </div>
+          <p className="note">A button takes your brand color if you add <code>data-color="#1c7862"</code> to its first line (and <code>data-text-color</code> for the words), or <code>data-style="outline"</code> for an outlined one. Outside your hours the call button hides itself if calls are set to stop after hours.</p>
         </>)}
       </section>
     </div>
@@ -61598,6 +61650,18 @@ button.job-insp:hover{border-color:#2f5577}
 .fld-check{display:flex;gap:8px;align-items:center;font-size:14px;min-height:44px}
 .crm-leadform .ecm-prev{display:block;width:100%;height:720px;border:1px solid var(--line);border-radius:12px;background:#fff}
 .crm-channels .ch-prev{height:520px;background:transparent}
+.crm-channels .ch-sub-h{font-size:15px;font-weight:700;margin:22px 0 4px}
+.crm-channels .ch-sub-h:first-of-type{margin-top:6px}
+.crm-channels .ch-pick{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 14px}
+.crm-channels .ch-pick-opt{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:8px 14px;border:1px solid var(--line);border-radius:999px;background:var(--card);font-size:14px;font-weight:600;cursor:pointer}
+.crm-channels .ch-pick-opt.on{border-color:var(--brand);background:color-mix(in srgb,var(--brand) 9%,var(--card))}
+.crm-channels .ch-pick-opt input{width:18px;height:18px;margin:0;accent-color:var(--brand)}
+.crm-channels .ch-btns{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px;margin:12px 0}
+.crm-channels .ch-btn-card{display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid var(--line);border-radius:3px;background:var(--card);min-width:0}
+.crm-channels .ch-btn-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.crm-channels .ch-btn-prev{width:100%;height:84px;border:1px solid var(--line);border-radius:3px;background:transparent}
+.crm-channels .ch-btn-code{margin:0;font-size:11.5px;white-space:pre-wrap;word-break:break-all}
+.crm-channels .ch-btn-card .btn-ghost{align-self:flex-start}
 .ch-days{display:flex;flex-direction:column;gap:6px}
 .ch-day{display:flex;align-items:center;gap:12px;flex-wrap:wrap;min-height:44px;border-bottom:1px solid var(--line);padding:4px 0}
 .ch-day:last-child{border-bottom:0}

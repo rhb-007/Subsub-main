@@ -19877,6 +19877,34 @@ refactor.
     webhook to `https://api.subsub.work/api/inbound/messenger`, and paste
     121** before any of it works.
 
+- **EACH CONTACT CHANNEL IS ALSO A BUTTON OF ITS OWN, AND THE MODULE SHOWS
+  ONLY THE CHANNELS TICKED.** Asked for as *"these 3 communication channels
+  available as a button contractors can put on their websites for each
+  channel, with a check box for what's included in the communication module
+  script"*. CRM -> Setup -> Channels, step 6, now has two parts.
+  - **The contact module** has a checkbox per channel that is switched on. The
+    snippet is `<div data-subsub-contact data-channels="call,text">`; every
+    channel ticked writes no list, so a channel switched on later joins it by
+    itself. The last ticked box cannot be unticked. The preview follows the
+    ticks. The older `<div id="subsub-contact">` still draws every channel.
+  - **Buttons, one per channel** (*Call us*, *Text us*, *Messenger*,
+    *WhatsApp*): a card each with a preview, its two lines
+    (`<span data-subsub-button="text">` and the same loader) and its own Copy.
+    `data-color` and `data-text-color` take a six-digit hex (anything else is
+    ignored), and `data-style="outline"` draws it outlined. A call button hides
+    after hours when calls are set to stop then. A button for a channel that is
+    off draws nothing.
+  - **One script for all of them.** `/api/public/contact/<sub>.js` carries every
+    combination of the switched-on channels as markup built by the same
+    `moduleMarkup` the preview uses (at most fifteen, the SubSub mark sent once),
+    fills every module and button box on the page, including ones added later,
+    and adds one stylesheet however many times it is loaded. The CSS is scoped
+    under `.subsub-contact` and `.subsub-btn`, not an id, so a page can carry
+    more than one module.
+  `test:channelsui` (40) runs the real loader on a page with two modules, three
+  buttons and one added late. Ignoring `data-channels` fails one assertion, and
+  the screen not writing the list fails one.
+
 ## Working here`. A rename inside one function is scoped to that
   function's line range, and the diff is read back afterwards.
 
