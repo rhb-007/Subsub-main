@@ -80,6 +80,7 @@ const api = serveApi({ port: API, routes: (path, method, body) => {
   if (path === `/api/subs/${SUB.id}/documents/contract` && method === "POST") { calls.push(["doc", body]); return [200, { ok: true }]; }
   if (path === "/api/agreements/ag_1/countersign" && method === "POST") { calls.push(["countersign", body]); return [200, { ok: true }]; }
   if (path === "/api/agreements/ag_first/countersign" && method === "POST") { calls.push(["signfirst", body]); return [200, { ok: true }]; }
+  if (path === "/api/agreements/ag_first/resend" && method === "POST") { calls.push(["resendfirst", body]); return [200, { ok: true, to: "rae@bay.test" }]; }
   if (path === "/api/notify/documents" && method === "POST") { calls.push(["docreq", body]); return [200, { ok: true, to: "rae@bay.test" }]; }
   if (path === "/api/agreements/ag_old/resend" && method === "POST") { calls.push(["resend", body]); return [200, { ok: true, to: "rae@bay.test" }]; }
   if (path === `/api/subs/${SUB.id}/agreement`) {
@@ -436,12 +437,23 @@ try {
     t.ck("and the button says what it does",
       await page.evaluate(() => /Sign it now/.test(document.querySelector('.agr-panel [data-act="hiring-sign"]')?.innerText || "")));
 
+    // "Also send a copy to my email" sits with the sends, and rides on the request.
+    t.ck("the panel offers a copy to my email", await page.evaluate(() => !!document.querySelector(".agr-panel [data-copy-me] input")));
+    await page.evaluate(() => document.querySelector(".agr-panel [data-copy-me] input")?.click());
+    await wait(150);
+    await page.evaluate(() => document.querySelector('.agr-panel [data-act="resend"]')?.click());
+    for (let n = 0; n < 30 && !calls.some((c) => c[0] === "resendfirst"); n++) await wait(150);
+    t.ck("ticked, the resend asks for a copy", calls.find((c) => c[0] === "resendfirst")?.[1]?.copyMe === true,
+      JSON.stringify(calls.find((c) => c[0] === "resendfirst")));
+    t.ck("and the choice is remembered on this device", await page.evaluate(() => localStorage.getItem("ss_copy_me") === "1"));
+
     await page.type('.agr-panel [data-sign-input="tab"]', "Richard Braun");
     await wait(200);
     await page.evaluate(() => document.querySelector('.agr-panel [data-sign="tab"] [data-act="hiring-sign"]')?.click());
     for (let n = 0; n < 30 && !calls.some((c) => c[0] === "signfirst"); n++) await wait(150);
     t.ck("signing on the tab sends the typed name", calls.find((c) => c[0] === "signfirst")?.[1]?.typedName === "Richard Braun",
       JSON.stringify(calls));
+    t.ck("and signing sends nobody an email, so no copy rides on it", !("copyMe" in (calls.find((c) => c[0] === "signfirst")?.[1] || {})));
     await page.evaluate(() => document.querySelector('.agr-panel [data-act="view"]')?.click());
     await wait(500);
     const doc = await page.evaluate(() => {

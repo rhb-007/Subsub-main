@@ -8,7 +8,7 @@
 
 import { Hono } from "hono";
 import { cors } from "hono/cors";
-import { sendEmail, applicationDecidedEmail, welcomeEmail, founderIntroEmail, demoBookedEmail, docRequestEmail, docFindingsEmail, workOrderIssuedEmail, applicationReceivedEmail,
+import { sendEmail, accountBrand, applicationDecidedEmail, welcomeEmail, founderIntroEmail, demoBookedEmail, docRequestEmail, docFindingsEmail, workOrderIssuedEmail, applicationReceivedEmail,
   tenantInviteEmail, tenantInviteSms, customInviteEmail, withInviteLink,
   INVITE_LINK_TOKEN, tenantStatusEmail, tenantStatusSms, visitWhen, buildingNoticeEmail,
   subInviteEmail, subInviteSms, userInviteEmail, userInviteSms,
@@ -3533,7 +3533,18 @@ const quoteInviteWords = (reason) => reason?.quote
       jobTitle: reason.quote.jobTitle || null }
   : null;
 
-async function deliverSubInvite(env, { row, account, accountId, userId, reason = null }) {
+// "Also send a copy to my email" on a send to a subcontractor. The box is on
+// the screen; the address is the caller's own, read here and never taken from
+// the request, so it cannot be pointed at anybody else. Hono caches the parsed
+// body, so reading it again here costs nothing.
+async function copyMeTo(c) {
+  const b = await c.req.json().catch(() => ({}));
+  if (b?.copyMe !== true) return null;
+  const me = await c.env.DB.prepare(`SELECT email FROM users WHERE id = ?`).bind(c.get("auth").userId).first();
+  return realEmail(me?.email);
+}
+
+async function deliverSubInvite(env, { row, account, accountId, userId, reason = null, copyTo = null }) {
   const link = inviteUrl(account, row.token);
   const email = row.email || null, phone = row.phone || null;
   // Raised from a contractor already on the roster, so the account typed all
@@ -3547,7 +3558,7 @@ async function deliverSubInvite(env, { row, account, accountId, userId, reason =
   if (email) {
     const mail = subInviteEmail({ contact: row.contact, companyName: row.company_name, account, link, known,
       quote: quoteInviteWords(reason) });
-    mailResult = await sendEmail(env, { to: email, notice: mail.notice, subject: mail.subject, text: mail.text, html: mail.html });
+    mailResult = await sendEmail(env, { to: email, notice: mail.notice, subject: mail.subject, text: mail.text, html: mail.html, copyTo });
     await logMail(env, { accountId, companyId: null, to: email, kind: "sub_invite",
       subject: mail.subject, result: mailResult, sentBy: userId });
   }
@@ -3657,7 +3668,7 @@ app.post("/api/invites", requireRole("admin", "pm"), async (c) => {
   // fail. Now each route reports separately, and neither is assumed.
   const sent = await deliverSubInvite(c.env, {
     row: { token, email: email || null, phone, contact, company_name: companyName },
-    account, accountId, userId,
+    account, accountId, userId, copyTo: await copyMeTo(c),
   });
   const { emailed, texted } = sent;
   // Only when something actually left, by either route. An invite marked
@@ -3738,7 +3749,7 @@ app.post("/api/invites/:id/resend", requireRole("admin", "pm"), async (c) => {
     return c.json({ ...inviteRowToJs(row, account), renewed: true, emailed: false, texted: false });
   }
 
-  const sent = await deliverSubInvite(c.env, { row, account, accountId, userId });
+  const sent = await deliverSubInvite(c.env, { row, account, accountId, userId, copyTo: await copyMeTo(c) });
   // Same rule as the first send: sent_at moves only if something left.
   if (sent.emailed || sent.texted) {
     await c.env.DB.prepare(`UPDATE sub_invites SET sent_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(row.id).run();
@@ -3911,7 +3922,7 @@ app.post("/api/subs/:companyId/invite", requireRole("admin", "pm"), async (c) =>
   const { accountId, userId } = c.get("auth");
   const body = await c.req.json().catch(() => ({}));
   const r = await inviteRosterCompany(c.env, { accountId, userId, companyId: c.req.param("companyId"),
-    email: body?.email, phone: body?.phone });
+    email: body?.email, phone: body?.phone, copyTo: await copyMeTo(c) });
   return c.json(r.body, r.status);
 });
 
@@ -3959,7 +3970,7 @@ async function rosterInviteRow(env, { accountId, userId, company, email, phone, 
   return { row, existed: null };
 }
 
-async function inviteRosterCompany(env, { accountId, userId, companyId, email: wantEmail, phone: wantPhone, reason = null }) {
+async function inviteRosterCompany(env, { accountId, userId, companyId, email: wantEmail, phone: wantPhone, reason = null, copyTo = null }) {
   const ok = (body) => ({ status: 200, body });
   const no = (error, status) => ({ status, body: { error } });
 
@@ -4002,7 +4013,7 @@ async function inviteRosterCompany(env, { accountId, userId, companyId, email: w
     { accountId, userId, company, email, phone, create: true });
 
   const account = await env.DB.prepare(`SELECT * FROM accounts WHERE id = ?`).bind(accountId).first();
-  const sent = await deliverSubInvite(env, { row, account, accountId, userId, reason });
+  const sent = await deliverSubInvite(env, { row, account, accountId, userId, reason, copyTo });
   if (sent.emailed || sent.texted) {
     await env.DB.prepare(`UPDATE sub_invites SET sent_at = CURRENT_TIMESTAMP WHERE id = ?`)
       .bind(row.id).run();
@@ -5944,13 +5955,13 @@ app.post("/api/connect-requests", requireRole("admin", "pm"), async (c) => {
     ? await c.env.DB.prepare(`SELECT * FROM companies WHERE connect_code = ?`).bind(code).first()
     : await c.env.DB.prepare(`SELECT * FROM companies WHERE id = ?`).bind(String(b.companyId || "")).first();
   if (!co) return c.json({ error: "not_found" }, 404);
-  return askToConnect(c, co, { via: code ? "code" : "lookup", message });
+  return askToConnect(c, co, { via: code ? "code" : "lookup", message, copyTo: await copyMeTo(c) });
 });
 
 // Asking a company to connect, by whichever door found it: the lookup, a
 // scanned code, or the Connect button on their Passport. One function, so the
 // three doors cannot disagree about who may ask or what the company is told.
-async function askToConnect(c, co, { via, message }) {
+async function askToConnect(c, co, { via, message, copyTo = null }) {
   const { accountId, userId } = c.get("auth");
   // Same order as the lookup: already ours beats anything else, or a
   // contractor on our own list reads as a stranger with no account.
@@ -5990,7 +6001,7 @@ async function askToConnect(c, co, { via, message }) {
   const mail = connectRequestEmail({ account, company: co, message, link });
   let mailResult = null, smsResult = null;
   if (co.email) {
-    mailResult = await sendEmail(c.env, { to: co.email, notice: mail.notice, subject: mail.subject, text: mail.text, html: mail.html });
+    mailResult = await sendEmail(c.env, { to: co.email, notice: mail.notice, subject: mail.subject, text: mail.text, html: mail.html, copyTo });
     await logMail(c.env, { accountId, companyId: co.id, to: co.email, kind: "connect_request",
       subject: mail.subject, result: mailResult, sentBy: userId });
   }
@@ -10221,7 +10232,7 @@ app.post("/api/subs/:companyId/application", requireRole("admin", "pm"), async (
       const mail = applicationDecidedEmail({ contact: co.contact, companyName: co.company, account,
         accepted: decision === "accept", signInLink: `${accountOrigin(account)}/`,
         homeLink: home ? `${APP_ORIGIN}/` : null });
-      const result = await sendEmail(c.env, { to: to_, notice: mail.notice, subject: mail.subject, text: mail.text, html: mail.html });
+      const result = await sendEmail(c.env, { to: to_, notice: mail.notice, subject: mail.subject, text: mail.text, html: mail.html, copyTo: await copyMeTo(c) });
       await logMail(c.env, { accountId, companyId, to: to_, kind: `application_${state}`,
         subject: mail.subject, result, sentBy: userId });
       emailed = !!result?.ok;
@@ -14520,7 +14531,7 @@ app.post("/api/jobs/:jobId/assign", requireRole("admin", "pm"), async (c) => {
         const mail = workOrderIssuedEmail({ company: co, contact: co.contact, job, trade,
           woNumber, account, respondBy, claimLink });
         const result = await sendEmail(c.env, { to, notice: mail.notice, subject: mail.subject,
-          text: mail.text, html: mail.html });
+          text: mail.text, html: mail.html, copyTo: assignBody?.copyMe === true ? await copyMeTo(c) : null });
         await logMail(c.env, { accountId, companyId, to, kind: "wo_issued",
           subject: mail.subject, result, sentBy: userId });
         notified.emailed = !!result?.ok;
@@ -15574,7 +15585,7 @@ function renderStored(r) {
 // the agreement -- and the answer is recorded on the event, so the card can
 // say "emailed to x" or "not emailed" rather than implying a send that did not
 // happen.
-async function emailAgreement(c, row, { resend = false } = {}) {
+async function emailAgreement(c, row, { resend = false, copyTo = null } = {}) {
   const co = await c.env.DB.prepare(
     `SELECT id, company, contact, email FROM companies WHERE id = ?`
   ).bind(row.company_id).first();
@@ -15584,7 +15595,7 @@ async function emailAgreement(c, row, { resend = false } = {}) {
   if (!to) return { to: null, emailed: false, error: "no_email_on_file" };
   const mail = agreementSentEmail({ company: co, contact: co.contact, account: acct,
     source: row.source, resend, issuedOn: row.issued_at });
-  const result = await sendEmail(c.env, { to, notice: mail.notice, subject: mail.subject, text: mail.text, html: mail.html });
+  const result = await sendEmail(c.env, { to, notice: mail.notice, subject: mail.subject, text: mail.text, html: mail.html, copyTo });
   await logMail(c.env, { accountId: row.account_id, companyId: row.company_id, to,
     kind: resend ? "agreement_resent" : "agreement_sent", subject: mail.subject, result,
     sentBy: c.get("auth")?.userId || null });
@@ -15832,7 +15843,7 @@ app.post("/api/subs/:companyId/agreement", requireRole("admin", "pm"), async (c)
     const signedCopy = source === "uploaded" && body.signedCopy === true;
     let sent = { to: null, emailed: false, error: signedCopy ? "signed_copy" : "send_failed" };
     if (!signedCopy) {
-      try { sent = await emailAgreement(c, row); }
+      try { sent = await emailAgreement(c, row, { copyTo: await copyMeTo(c) }); }
       catch (err) { console.error("[agreement] email on issue failed:", err?.message || err); }
     }
     await logEvent(c.env, accountId, userId, "agreement_issued", id,
@@ -15943,7 +15954,7 @@ app.post("/api/agreements/:id/resend", requireRole("admin", "pm"), async (c) => 
     // failed, have only this button to reach the subcontractor, and "This is a
     // reminder" about a message they never received reads as a mistake.
     const priorEmailed = (await agreementSends(c.env, id)).some((x) => x.emailed);
-    const sent = await emailAgreement(c, row, { resend: priorEmailed });
+    const sent = await emailAgreement(c, row, { resend: priorEmailed, copyTo: await copyMeTo(c) });
     if (!sent.to) return c.json({ error: "no_email_on_file" }, 400);
     if (!sent.emailed) return c.json({ error: "send_failed", detail: sent.error }, 502);
     await logEvent(c.env, accountId, userId, "agreement_resent", id,
@@ -18314,7 +18325,7 @@ app.post("/api/releases/:id/waiver", requireRole("admin", "pm"), async (c) => {
 
     const sent = await mailWaiverRequest(c.env, { id, token, toEmail, toName: company?.contact,
       fromName: account?.name, kind, amountCents: r.net_cents, through, job: parties.job,
-      source, state: ctx.state });
+      source, state: ctx.state, accountId, copyTo: await copyMeTo(c) });
     await logEvent(c.env, accountId, userId, "waiver_requested", id,
       { releaseId: r.id, kind, source, state: ctx.state, emailed: sent.ok });
     const w = await c.env.DB.prepare(`SELECT * FROM lien_waivers WHERE id = ?`).bind(id).first();
@@ -18334,7 +18345,7 @@ app.post("/api/releases/:id/waiver", requireRole("admin", "pm"), async (c) => {
 // reading "sent" over a supplier who was never told is how somebody says they
 // never got it while the screen says they did.
 async function mailWaiverRequest(env, { id, token, toEmail, toName, fromName, kind,
-  amountCents, through, job, source, state }) {
+  amountCents, through, job, source, state, copyTo = null, accountId = null }) {
   if (!toEmail) return { ok: false, error: "no_recipient" };
   const mail = waiverRequestEmail({
     toName, fromName, kindTitle: KIND_WORDS[kind]?.title || "Lien waiver",
@@ -18343,7 +18354,8 @@ async function mailWaiverRequest(env, { id, token, toEmail, toName, fromName, ki
     through, job, link: `${APP_ORIGIN}/?waiver=${encodeURIComponent(token)}`,
     uploadOnly: source === "uploaded", stateName: stateName(state),
   });
-  const sent = await sendEmail(env, { to: toEmail, ...mail });
+  const sent = await sendEmail(env, { to: toEmail, ...mail, copyTo,
+    brand: accountId ? await accountBrand(env, accountId) : null });
   if (sent.ok) {
     await env.DB.prepare(`UPDATE waiver_forms SET emailed = 1 WHERE waiver_id = ?`).bind(id).run();
   }
@@ -18364,7 +18376,8 @@ app.post("/api/waivers/:id/resend", requireRole("admin", "pm"), async (c) => {
     const sent = await mailWaiverRequest(c.env, { id: w.id, token: w.token, toEmail: w.from_email,
       fromName: w.tier === 0 ? account?.name : parties.customer, kind: w.kind,
       amountCents: w.amount_cents, through: w.through_date, job: parties.job,
-      source: f?.source, state: w.governing_state });
+      source: f?.source, state: w.governing_state, accountId: w.tier === 0 ? accountId : null,
+      copyTo: await copyMeTo(c) });
     await logEvent(c.env, accountId, userId, "waiver_resent", w.id, { emailed: sent.ok });
     return c.json({ ok: sent.ok, error: sent.ok ? null : sent.error || null });
   } catch (err) {
@@ -22546,7 +22559,7 @@ app.post("/api/passport/:slug/connect", requireRole("admin", "pm"), async (c) =>
   if (!co) return c.json({ error: "not_found" }, 404);
   const b = await c.req.json().catch(() => ({}));
   const message = String(b.message || "").trim().slice(0, 500) || null;
-  return askToConnect(c, co, { via: "code", message });
+  return askToConnect(c, co, { via: "code", message, copyTo: await copyMeTo(c) });
 });
 
 // The agreement between this account and the sub, as text to keep. Only the
@@ -22599,7 +22612,7 @@ app.post("/api/passport/:slug/access", requireRole("admin", "pm"), async (c) => 
     const link = "https://app.subsub.work/?open=passport";
     const mail = passportAccessRequestEmail({ company: co, contact: co.contact, accountName: who.acct.name,
       requesterName: me?.name, message, link });
-    const result = await sendEmail(c.env, { to: co.email, notice: mail.notice, subject: mail.subject, text: mail.text, html: mail.html });
+    const result = await sendEmail(c.env, { to: co.email, notice: mail.notice, subject: mail.subject, text: mail.text, html: mail.html, copyTo: await copyMeTo(c) });
     await logMail(c.env, { accountId, companyId: who.row.company_id, to: co.email,
       kind: "passport_access_request", subject: mail.subject, result, sentBy: userId });
   }
@@ -33901,7 +33914,7 @@ app.post("/api/notify/documents", requireRole("admin", "pm"), async (c) => {
   const own = ownMessage(b, mail);
   if (own.error) return c.json({ error: own.error }, 400);
   const result = await sendEmail(c.env, { to, notice: own.text ? { ...mail.notice, own: true } : mail.notice,
-    subject: own.subject || mail.subject, text: own.text || mail.text, html: own.html || mail.html });
+    subject: own.subject || mail.subject, text: own.text || mail.text, html: own.html || mail.html, copyTo: await copyMeTo(c) });
   // Logged under its own kind, because "we told them what was wrong with their
   // certificate" and "we asked them for documents" are different events and the
   // console counts both.
@@ -33970,7 +33983,7 @@ app.post("/api/notify/auto-schedule", requireRole("admin", "pm"), async (c) => {
 
   const note = String(b.note || "").trim().slice(0, 400);
   const mail = autoScheduleRequestEmail({ ...ctx, note });
-  const result = await sendEmail(c.env, { to, notice: mail.notice, subject: mail.subject, text: mail.text, html: mail.html });
+  const result = await sendEmail(c.env, { to, notice: mail.notice, subject: mail.subject, text: mail.text, html: mail.html, copyTo: await copyMeTo(c) });
   await logMail(c.env, { accountId, companyId: ctx.company.id, to, kind: "auto_schedule_request",
     subject: mail.subject, result, sentBy: userId });
 
@@ -35094,7 +35107,7 @@ async function crewEventPeople(env, hostId, companyId) {
 // Email each invited company: new, changed or canceled. Once per address,
 // by each person's email setting; a company nobody signs in as is written to
 // at the address on its record. Never fails the caller.
-async function crewEventNotify(env, { event, host, companyIds, change }) {
+async function crewEventNotify(env, { event, host, companyIds, change, copyTo = null }) {
   let sent = 0;
   try {
     for (const companyId of companyIds) {
@@ -35119,7 +35132,9 @@ async function crewEventNotify(env, { event, host, companyIds, change }) {
         const mail = MAIL.crewEventEmail({ firstName: t.first, company: co.company, account: host,
           title: event.title, kindLabel: eventKindLabel(event.kind), when: eventWhenText(event, niceDayUtc),
           location: event.location, notes: event.notes, link: t.link, change });
-        const result = await sendEmail(env, { to: t.to, notice: mail.notice, subject: mail.subject, text: mail.text, html: mail.html });
+        // One copy per send, not one per invitee: the first that goes carries it.
+        const result = await sendEmail(env, { to: t.to, notice: mail.notice, subject: mail.subject, text: mail.text, html: mail.html, copyTo });
+        if (result.copied) copyTo = null;
         await logMail(env, { accountId: host.id, companyId, to: t.to, kind: "crew_event", subject: mail.subject, result, sentBy: null });
         if (result.ok) sent += 1;
       }
@@ -35211,7 +35226,7 @@ app.post("/api/crew-events", requireRole("admin", "pm"), async (c) => {
     }
     const host = await c.env.DB.prepare(`SELECT id, name, subdomain, hostname_status FROM accounts WHERE id = ?`).bind(accountId).first();
     const row = await c.env.DB.prepare(`SELECT * FROM crew_events WHERE id = ?`).bind(id).first();
-    const emailed = await crewEventNotify(c.env, { event: row, host, companyIds: e.companyIds, change: "new" });
+    const emailed = await crewEventNotify(c.env, { event: row, host, companyIds: e.companyIds, change: "new", copyTo: await copyMeTo(c) });
     await logActivity(c.env, accountId, userId, "crew_event_created",
       `Invited ${e.companyIds.length} ${e.companyIds.length === 1 ? "company" : "companies"} to ${e.title}`, { eventId: id });
     crewEventSoon(c, id);
@@ -35257,12 +35272,13 @@ app.patch("/api/crew-events/:id", requireRole("admin", "pm"), async (c) => {
     const host = await c.env.DB.prepare(`SELECT id, name, subdomain, hostname_status FROM accounts WHERE id = ?`).bind(accountId).first();
     const moved = ev.date !== e.date || (ev.start_time || null) !== e.start || (ev.end_time || null) !== e.end
       || (ev.location || null) !== e.location;
-    if (added.length) await crewEventNotify(c.env, { event: row, host, companyIds: added, change: "new" });
+    const copyTo = await copyMeTo(c);
+    if (added.length) await crewEventNotify(c.env, { event: row, host, companyIds: added, change: "new", copyTo });
     if (removed.length) await crewEventNotify(c.env, { event: row, host, companyIds: removed, change: "uninvited" });
     // Told it moved only if they have not already said no to it.
     const kept = e.companyIds.filter((x) => had.includes(x)
       && inv.find((i) => i.company_id === x)?.response !== "declined");
-    if (moved && kept.length) await crewEventNotify(c.env, { event: row, host, companyIds: kept, change: "changed" });
+    if (moved && kept.length) await crewEventNotify(c.env, { event: row, host, companyIds: kept, change: "changed", copyTo });
     await logActivity(c.env, accountId, userId, "crew_event_updated", `Changed ${e.title}`, { eventId: ev.id });
     crewEventSoon(c, ev.id);
     // A removed company's people are no longer reached by the event's own
@@ -35289,7 +35305,7 @@ app.post("/api/crew-events/:id/cancel", requireRole("admin", "pm"), async (c) =>
     if (r.meta?.changes) {
       const host = await c.env.DB.prepare(`SELECT id, name, subdomain, hostname_status FROM accounts WHERE id = ?`).bind(accountId).first();
       await crewEventNotify(c.env, { event: row, host,
-        companyIds: inv.filter((i) => i.response !== "declined").map((i) => i.company_id), change: "canceled" });
+        companyIds: inv.filter((i) => i.response !== "declined").map((i) => i.company_id), change: "canceled", copyTo: await copyMeTo(c) });
       await logActivity(c.env, accountId, userId, "crew_event_canceled", `Canceled ${ev.title}`, { eventId: ev.id });
       crewEventSoon(c, ev.id);
     }

@@ -18727,6 +18727,39 @@ refactor.
   `test:agreement` (179) and `test:agrterms` (63). Refusing to sign first fails
   two, and the old scroll box and the missing signatures fail one each.
 
+- **THE AGREEMENT EMAIL OPENS WHERE IT CAN BE SIGNED, EMAILS TO A
+  SUBCONTRACTOR WEAR THE HIRING ACCOUNT'S NAME AND LOGO, AND THE SENDER CAN BE
+  COPIED.** Three asks in one message.
+  - **The link led to a screen with no way to sign.** It went to
+    `<sub>.subsub.work/documents`, which nothing routes, and a contractor seat's
+    Compliance pack had a generic "Signed subcontractor agreement" upload row and
+    no Agreements section; `MyAgreements` was mounted only on a subcontractor
+    account's own pack. The portal pack now mounts it (Read and sign, and upload
+    on a company's own-paper row), the generic row shows only when a signed copy
+    is on file, and the email links `/?open=agreement`, which opens the pack and
+    scrolls to and rings the section (My account's pack for a subcontractor
+    account's own team). `test:portalagr` (10).
+  - **Branding is applied in `sendEmail`, once.** Notices marked `fromAccount`
+    in `shared/notices.js` (13: application received and decided, invite,
+    connect request, document request, findings, expiry, agreement, event,
+    auto-schedule request, work order, Passport access, lien waiver) are drawn
+    with the account's header (`brandHeaderRow`: the uploaded logo through
+    `/api/logo/:id`, else the name set large), a *Sent with SubSub* line at the
+    foot, and `"<Account> via SubSub"` as the sender. The account comes off the
+    composer's own vars, or an explicit `brand`. Composers still build SubSub's
+    header, so emails to an account are unchanged.
+  - **Also send a copy to my email** (`CopyMe`) is on the agreement panel (first
+    send, revise, resend), the document request, both invite screens, the invite
+    on a contractor's card, the auto-schedule request, the event form, the lien
+    waiver request and the assign form. It is one choice remembered on the device
+    (`ss_copy_me`), and `lib/api.js` adds `copyMe` to every request
+    `shared/copyme.js` names, so a send that forgot to pass it cannot drop it. The
+    server copies only after the real email went, to the caller's own address
+    read off the session (`copyMeTo`), with *Copy:* on the subject and a line
+    naming who it went to. Automatic emails nobody pressed (expiry reminders)
+    are not copied.
+  `test:subemail` (34); dropping the brand detection fails six.
+
 ## Working here
 
 - The app is `app/` (Vite + React, one large `App.tsx`), the API is

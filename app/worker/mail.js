@@ -222,7 +222,8 @@ ${NOREPLY}`;
 // can say when it went and how many times.
 function agreementSentEmailRaw({ company, contact, account, source = "subsub_standard", resend = false, issuedOn = null }) {
   const who = account?.name || "our team";
-  const link = docsLink(account?.subdomain);
+  // Straight to the Agreements section, where Read and sign is.
+  const link = `https://${portalUrl(account?.subdomain)}/?open=agreement`;
   const own = source === "uploaded";
   const lead = own
     ? `${who} needs their subcontractor agreement signed. They'll send you their own form; sign it and upload the signed copy.`
@@ -232,7 +233,7 @@ function agreementSentEmailRaw({ company, contact, account, source = "subsub_sta
 
 ${lead}${again}
 
-${own ? "Upload it" : "Read and sign it"} here, under Compliance pack:
+${own ? "Upload it" : "Read and sign it"} here:
   ${link}
 
 Sign in as ${company.email || "the email on your account"}.
@@ -1232,12 +1233,49 @@ export const EMAIL_LOGO_URL = "https://subsub.work/email-logo.png";
 // `keepLines` is for a message whose words are a person's rather than ours --
 // a message somebody wrote, an invite an account typed -- where every line
 // break is theirs and joining two lines would rewrite what they said.
+// The header row every email wears: SubSub's mark on the forest band. One
+// string, so an email sent IN AN ACCOUNT'S NAME can swap it for theirs.
+const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const SUBSUB_HEADER_ROW = `<tr><td bgcolor="#103528" style="background:#103528;padding:18px 24px;border-radius:10px 10px 0 0">`
+  + `<img src="${EMAIL_LOGO_URL}" width="176" height="40" alt="SubSub" style="display:block;border:0;color:#FFFFFF;font:700 22px -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">`
+  + `</td></tr>`;
+const BODY_TD = `<td style="padding:24px;border:1px solid #DDE4E0;border-top:0;border-radius:0 0 10px 10px">`;
+
 export function textToHtml(text, link, opts) {
   const inner = bodyHtml(text, link, opts);
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:640px;border-collapse:collapse">`
-    + `<tr><td bgcolor="#103528" style="background:#103528;padding:18px 24px;border-radius:10px 10px 0 0">`
-    + `<img src="${EMAIL_LOGO_URL}" width="176" height="40" alt="SubSub" style="display:block;border:0;color:#FFFFFF;font:700 22px -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">`
-    + `</td></tr><tr><td style="padding:24px;border:1px solid #DDE4E0;border-top:0;border-radius:0 0 10px 10px">${inner}</td></tr></table>`;
+    + SUBSUB_HEADER_ROW
+    + `<tr>${BODY_TD}${inner}</td></tr></table>`;
+}
+
+// AN EMAIL A HIRING ACCOUNT SENDS ITS SUBCONTRACTORS WEARS THAT ACCOUNT'S NAME
+// AND LOGO. The subcontractor knows the company, not the software, so the
+// header is theirs: the logo when they have one, the name set large when not.
+// SubSub stays as one small line at the foot, which is how it was sent.
+export function brandHeaderRow(brand) {
+  const name = esc(brand?.name || "");
+  const mark = brand?.logoUrl
+    ? `<img src="${esc(brand.logoUrl)}" alt="${name}" height="44" style="display:block;border:0;max-height:44px;max-width:240px;height:44px;width:auto;color:#111;font:700 22px -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">`
+      + `<div style="margin-top:8px;font:600 14px -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#0f1720">${name}</div>`
+    : `<div style="font:700 22px -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#0f1720">${name}</div>`;
+  return `<tr><td bgcolor="#FFFFFF" style="background:#FFFFFF;padding:18px 24px;border:1px solid #DDE4E0;border-bottom:3px solid #1c7862;border-radius:10px 10px 0 0">${mark}</td></tr>`;
+}
+const SENT_WITH_ROW = `<tr><td style="padding:12px 24px;font:12px -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#526070">Sent with <a href="https://subsub.work" style="color:#526070">SubSub</a></td></tr>`;
+
+export function applyBrand(html, brand) {
+  if (!html || !brand?.name || !html.includes(SUBSUB_HEADER_ROW)) return html;
+  return html.replace(SUBSUB_HEADER_ROW, brandHeaderRow(brand)).replace(/<\/table>$/, `${SENT_WITH_ROW}</table>`);
+}
+
+// A COPY TO WHOEVER SENT IT, so they see exactly what went. The same message,
+// with one line on top saying who it went to.
+function copyOf({ to, subject, text, html }) {
+  const line = `This is a copy of the email sent to ${to}.`;
+  return {
+    subject: `Copy: ${subject}`,
+    text: `${line}\n\n${text}`,
+    html: `<p style="margin:0 0 14px;padding:10px 12px;background:#e7f3f0;color:#0f1720;font:13px -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">${esc(line)}</p>${html || ""}`,
+  };
 }
 export const brandedHtml = textToHtml;
 
@@ -1308,7 +1346,7 @@ export function fromWithName(from, name = "SubSub") {
   return `${name} <${f}>`;
 }
 
-export async function sendEmail(env, { to, subject, text, html, replyTo, fromName, notice: tag, headers }) {
+export async function sendEmail(env, { to, subject, text, html, replyTo, fromName, notice: tag, headers, brand = null, copyTo = null }) {
   if (!env.RESEND_API_KEY || !env.MAIL_FROM) {
     return { ok: false, error: "mail_not_configured" };
   }
@@ -1333,6 +1371,45 @@ export async function sendEmail(env, { to, subject, text, html, replyTo, fromNam
     }
   }
 
+  // Sent in a hiring account's name: their header, and "<Account> via SubSub"
+  // as the sender, which is what a mail app shows before anything is opened.
+  if (!brand && tag?.kind && noticeByKey(tag.kind)?.fromAccount) brand = await brandFromVars(env, tag.vars);
+  if (brand?.name) {
+    html = applyBrand(html, brand);
+    if (!fromName) fromName = `"${String(brand.name).replace(/["\\<>]/g, "").slice(0, 60)} via SubSub"`;
+  }
+  const result = await deliver(env, { to, subject, text, html, replyTo, fromName, headers });
+  // The copy goes only once the real one did, so it never reads as sent when
+  // it was not. Its own failure is reported beside the result, never as it.
+  if (result.ok && copyTo && String(copyTo).trim().toLowerCase() !== String(to).trim().toLowerCase()) {
+    const c = copyOf({ to, subject, text, html });
+    const r2 = await deliver(env, { to: copyTo, subject: c.subject, text: c.text, html: c.html, fromName });
+    result.copied = r2.ok ? copyTo : null;
+    if (!r2.ok) result.copyError = r2.error;
+  }
+  return result;
+}
+
+// Who an account-sent email is from, read off what the composer was given:
+// the account's id when it has one (then its logo, if one is uploaded), else
+// whatever name it carried.
+export async function accountBrand(env, id, name = null) {
+  return brandFromVars(env, { "account.id": id, "account.name": name });
+}
+async function brandFromVars(env, vars = {}) {
+  const id = vars["account.id"] || vars["host.id"] || null;
+  let name = vars["account.name"] || vars.accountName || vars.fromName || null;
+  let logoUrl = null;
+  if (id && env.DB) {
+    try {
+      const a = await env.DB.prepare(`SELECT name, logo_key FROM accounts WHERE id = ?`).bind(id).first();
+      if (a) { name = a.name || name; if (a.logo_key) logoUrl = `https://api.subsub.work/api/logo/${encodeURIComponent(id)}`; }
+    } catch { /* the name alone still brands it */ }
+  }
+  return name ? { name, logoUrl } : null;
+}
+
+async function deliver(env, { to, subject, text, html, replyTo, fromName, headers }) {
   let res, body;
   try {
     // RESEND_API_BASE exists so this path can be exercised against a local

@@ -362,6 +362,7 @@ export default {
   "Back": "Atrás",
   "Send this back": "Devolver esto",
   "Agreements": "Contratos",
+  "Also send a copy to my email": "También enviarme una copia a mi correo",
   "An agreement is between you and one company, so each of them asks separately — and plenty never ask at all. Only the ones who have sent you one appear here.": "Un contrato es entre usted y una empresa, así que cada una lo pide por separado, y muchas nunca lo piden. Aquí solo aparecen las que le han enviado uno.",
   "Agreements the companies you work for have sent you. Each one is with that company only.": "Contratos que le han enviado las empresas para las que trabaja. Cada uno es solo con esa empresa.",
   "Sign their copy, then upload it here.": "Firme su copia y súbala aquí.",

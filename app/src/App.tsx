@@ -46,7 +46,7 @@ import {
   CalendarPlus, CalendarDays, GripVertical, Workflow, Hourglass, Flag, ChevronUp,
   MessageCircle, MessagesSquare,
 } from "lucide-react";
-import { api, getAuth, setAuth, clearAuth, clearStoredAuth, hasStoredAuth, logoUrl, API_BASE, IMPERSONATION_LAPSED } from "./lib/api";
+import { api, getAuth, setAuth, clearAuth, clearStoredAuth, hasStoredAuth, logoUrl, API_BASE, IMPERSONATION_LAPSED, copyMeOn, setCopyMe } from "./lib/api";
 import { EVENT_KINDS, eventKindLabel, validEvent, eventErrText, eventWhenText, EVENT_RESPONSE_WORDS } from "../shared/crewevents.js";
 import { reviewMetrics, platformLabel, invitePlatforms, reviewErrText as custReviewErrText, reviewPathToken } from "../shared/reviews.js";
 import { inPool, shrinkPhoto } from "./lib/photoshrink.js";
@@ -6309,6 +6309,24 @@ export default function SubSub() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [passportAsk, loggedIn, role]);
 
+  // The agreement email's link (?open=agreement): the Compliance pack, with
+  // the Agreements section scrolled to and rung. A contractor seat's pack is
+  // in the portal; a subcontractor account's own is in My account.
+  const [agrAsk] = useState(() => {
+    try { return new URLSearchParams(window.location.search).get("open") === "agreement"; }
+    catch { return false; }
+  });
+  const [aimAgr, setAimAgr] = useState(null);
+  const agrAimed = useRef(false);
+  useEffect(() => {
+    if (!agrAsk || agrAimed.current || !loggedIn) return;
+    agrAimed.current = true;
+    window.history.replaceState(null, "", window.location.pathname);
+    if (can("portal")) { setTab("portal"); setPane("docs"); setAimAgr({ n: Date.now() }); }
+    else { setTab("account"); setOpenPane({ pane: "docs", focus: "agreement", n: Date.now() }); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [agrAsk, loggedIn, role]);
+
   // A code belongs to a company, and switching seats switches company. Held
   // over, the menu would show the last one -- which is somebody else's
   // standing offer to be asked, handed to the wrong person to show around.
@@ -9182,7 +9200,7 @@ export default function SubSub() {
           upload banner stacked below them. */}
       {(can("portal") ? tab !== "account" && tab !== "inbox" : ownWork && tab === "portal") && (
         portalSub ? (
-          <ContractorPortal weather={weather} sub={portalSub} jobs={jobs} pane={pane} aimAuto={aimAuto}
+          <ContractorPortal weather={weather} sub={portalSub} jobs={jobs} pane={pane} aimAuto={aimAuto} aimAgr={aimAgr}
             myEvents={myEvents} onAnsweredEvent={answeredEvent}
             /* NOTHING FROM THIS ACCOUNT'S OWN JOB LIST when the seat IS the
                account: those are jobs they hire OUT, not work they have been
@@ -21840,6 +21858,7 @@ function InvitedPanel({ invite, canRevoke, onChanged, onRevoked, onClose,
       {note && <p className="cov-hint ok" role="status"><CheckCircle2 size={13} /> {note}</p>}
       {err && <p className="cov-hint" role="alert">{err}</p>}
 
+      <CopyMe />
       <div className="invited-acts">
         {/* First, because a wrong address is the commonest thing wrong with
             an invite and every other control here acts on it: Copy and Send
@@ -22208,6 +22227,7 @@ function InviteLinks({ onSent, onClose, onConnect, onOpenExisting, subs = [], in
             onChange={(e) => { setPhone(e.target.value); setErr(""); setSentNote(""); }}
             onKeyDown={(e) => { if (e.key === "Enter" && canSend && !busy) create(); }} />
         </label>
+        <CopyMe />
         {/* Held while a match is on screen: the answer to "is this the
             right thing to send?" is on the card above, unanswered. */}
         <button className="btn-solid inv-send" disabled={busy || !canSend || !!showMatch}
@@ -25689,7 +25709,7 @@ function HireablePanel({ section = "profile", accountName, myName = "", requests
               -- it is the hiring contractor's own form -- so it is not a row
               in the grid above. It is here rather than on its own screen
               because submitting documents is the moment it gets answered. */}
-          <MyAgreements myName={myName} onUploadSigned={loaded?.companyId ? async (file) => {
+          <MyAgreements myName={myName} focus={focus === "agreement" ? { n: focusN } : null} onUploadSigned={loaded?.companyId ? async (file) => {
             const { key } = await api.uploadFile("contract", file);
             await api.uploadDocument(loaded.companyId, "contract", key, file.name);
             const fresh = await api.myCompany();
@@ -37638,6 +37658,7 @@ function PickContractor({ job, trade, subs, jobs, allJobs, accountId, replacing,
           </div>
         )}
 
+        <CopyMe />
         <div className="form-actions">
           <button className="btn-ghost" onClick={() => setChosen(null)}>Back</button>
           <button className="btn-solid"
@@ -41885,7 +41906,7 @@ function ContractorPortal({ weather = null, sub, jobs, pane, mine, elsewhere = [
   quotes = [], onAnswerQuote, brand, me, orders, now,
   connectRequests = [], onRespondConnect, onReloadConnects, serviceCalls, onConfirmCall, changeOrders, onRespondCO, onVoidCO, onRequestChange, onOrderUniform, onGoDocs, onViewWO, onToggleCrewDay, onToggleCrewAvailable, onSetAutoSchedule, onSetWarranty, onSetCategories, onSetCaps, onUploadDoc, onDeleteDoc, onRespond, onSetCrews, onSetCoverage, crewSaveErr = "",
   overflowStanding, overflowOffers = [], onSetOverflowOptIn, onRespondOverflow,
-  onAnswerVisit, onProposeVisit, onSuggestSpan = null, onGoPane, aimAuto = null, actAway = false,
+  onAnswerVisit, onProposeVisit, onSuggestSpan = null, onGoPane, aimAuto = null, aimAgr = null, actAway = false,
   seatSetup = false, onSaveSeatLicense = null, viewAsPreview = null, myEvents = [], onAnsweredEvent = null }) {
   const [sub2, setSub2] = useState("trades");
   // THE SAME SET-UP CARD AND PACK CARD A SUBCONTRACTOR'S OWN ACCOUNT HAS.
@@ -42570,11 +42591,22 @@ function ContractorPortal({ weather = null, sub, jobs, pane, mine, elsewhere = [
             {[["w9", "IRS Form W-9", Receipt],
               ["insurance", "Certificate of insurance", FileText],
               ["bond", "Surety bond", Shield],
-              ["contract", "Signed subcontractor agreement", ScrollText]].map(([k, l, Icon]) => (
+              // The agreement is the hiring account's own form, signed in the
+              // Agreements section below. A generic "upload a signed agreement"
+              // row here was all a sub saw after following a signing email, so
+              // it shows only when a signed copy is already on file.
+              ...(sub.contract ? [["contract", "Signed subcontractor agreement", ScrollText]] : [])].map(([k, l, Icon]) => (
               <MyDocRow key={k} sub={sub} kind={k} label={l} Icon={Icon}
                 brandName={brand.name} onUploadDoc={onUploadDoc} onDeleteDoc={onDeleteDoc} />
             ))}
           </div>
+          {/* SIGNED HERE. The agreement email lands on this (?open=agreement),
+              so Read and sign has to be on this screen, not only on a
+              subcontractor account's own Compliance pack. */}
+          {!viewAsPreview && (
+            <MyAgreements myName={me?.name || ""} focus={aimAgr}
+              onUploadSigned={onUploadDoc ? (file) => onUploadDoc("contract", file) : null} />
+          )}
         </div>
         </>
       )}
@@ -42601,6 +42633,30 @@ function ContractorPortal({ weather = null, sub, jobs, pane, mine, elsewhere = [
 // the template: the browser and the Worker rendering the same contract
 // separately would be two documents that agree until one of them is edited,
 // and the one that is hashed is the Worker's.
+// "ALSO SEND A COPY TO MY EMAIL", on every screen that sends a subcontractor
+// an email. One remembered choice for this device, so every box on every
+// screen shows the same answer and ticking it once copies the sender on what
+// they send; the request carries it (lib/api.js), and the server reads the
+// address off the session.
+const COPY_EVT = "ss-copyme";
+function CopyMe({ className = "" }) {
+  const [on, setOn] = useState(() => copyMeOn());
+  useEffect(() => {
+    const h = () => setOn(copyMeOn());
+    window.addEventListener(COPY_EVT, h);
+    return () => window.removeEventListener(COPY_EVT, h);
+  }, []);
+  return (
+    <label className={`copy-me ${className}`} data-copy-me="1">
+      <input type="checkbox" checked={on} onChange={(e) => {
+        setCopyMe(e.target.checked); setOn(e.target.checked);
+        try { window.dispatchEvent(new Event(COPY_EVT)); } catch { /* none */ }
+      }} />
+      <span>{tt("Also send a copy to my email")}</span>
+    </label>
+  );
+}
+
 // The signature area, drawn under every SubSub agreement: one block per
 // party, with who signed and when, or an empty line still to be signed. It is
 // not part of the hashed text (canonicalText reads the sections only), so it
@@ -43021,6 +43077,7 @@ function AgreementPanel({ sub, canManage, myName, onChanged, onViewFile, onUploa
                 <span>Also ask for what they still need to send before they can be assigned jobs: {docsMissing.map((k) => DOC_LABELS[k]).join(", ")}</span>
               </label>
             )}
+            <CopyMe />
             <div className="agr-actions">
               <button className="btn-ghost sm" type="button" onClick={() => setPreview(true)}><Eye size={13} /> Preview</button>
               <button className="btn-solid sm" type="button" data-act="send-standard" disabled={busy}
@@ -43132,9 +43189,11 @@ function AgreementPanel({ sub, canManage, myName, onChanged, onViewFile, onUploa
             </li>
           ))}
         </ul>
+        {canManage && ag.status === "sent" && mode !== "revise" && <CopyMe />}
         {canManage && mode === "revise" && ag.status === "sent" && ag.source === "subsub_standard" ? <>
           {terms && editor({ ...data.previewTerms, ...(ag.terms || {}) }, pickParty(ag.parties?.hiring || data.parties?.hiring))}
           <p className="cx-sub">Sending replaces the one {sub.company} has now. They're emailed the new version to sign.{ag.countersignedAt ? " You'll sign the new version again." : ""}</p>
+          <CopyMe />
           <div className="agr-actions">
             <button className="btn-ghost sm" type="button" onClick={() => setPreview(true)}><Eye size={13} /> Preview</button>
             <button className="btn-solid sm" type="button" data-act="send-revised" disabled={busy}
@@ -43462,6 +43521,7 @@ function CrewEventForm({ subs, existing = null, onCancel, onSaved }) {
           </ul>
         </div>
         {err && <p className="form-err" role="alert">{err}</p>}
+        <CopyMe />
         <div className="form-actions">
           <button className="btn-ghost" onClick={onCancel}>Back</button>
           <button className="btn-solid" disabled={busy || !v.ok} data-event-save onClick={save}>
@@ -43520,8 +43580,18 @@ function MyEvents({ events, onAnswered }) {
   );
 }
 
-function MyAgreements({ myName, onUploadSigned = null }) {
+function MyAgreements({ myName, onUploadSigned = null, focus = null }) {
   const [rows, setRows] = useState(null);
+  const boxRef = useRef(null);
+  // Arrived from the agreement email: scroll to it and ring it, once the rows
+  // are in (before that there is nothing drawn to point at).
+  useEffect(() => {
+    if (!focus || !rows || !boxRef.current) return;
+    boxRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+    boxRef.current.classList.add("fld-ring");
+    const t = setTimeout(() => boxRef.current?.classList.remove("fld-ring"), 2600);
+    return () => clearTimeout(t);
+  }, [focus?.n, rows]);
   const [open, setOpen] = useState(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState("");
@@ -43544,7 +43614,7 @@ function MyAgreements({ myName, onUploadSigned = null }) {
   const waiting = rows.filter((r) => r.waitingOn === "sub_sign" || r.waitingOn === "sub_upload");
 
   return (
-    <div className="portal-panel agr-panel">
+    <div className="portal-panel agr-panel" ref={boxRef} data-my-agreements="1">
       <h4>{tt("Agreements")}{waiting.length > 0 && <span className="agr-badge">{waiting.length}</span>}</h4>
       <p className="cx-sub">
         {tt("Agreements the companies you work for have sent you. Each one is with that company only.")}
@@ -44124,6 +44194,7 @@ function ReleaseWaivers({ release, onChanged }) {
             {formatCents(d.amountCents)} to {d.claimant || "them"}
             {kind.endsWith("_progress") ? `, for work through ${niceDay(d.throughDate)}` : ""}.
           </p>
+          <CopyMe />
           <div className="form-actions">
             <button className="btn-ghost" type="button" onClick={() => setAsking(false)}>Cancel</button>
             <button className="btn-solid" type="button" disabled={!!busy || !kind}
@@ -51333,9 +51404,12 @@ function PortalInvite({ sub, invite, onSent }) {
         {err && <span className="pi-err"><AlertTriangle size={12} /> {err}</span>}
       </div>
       {to && (
-        <button className="btn-ghost sm" disabled={busy} onClick={send}>
-          <Mail size={13} /> {busy ? "Sending…" : waiting ? "Resend invite" : "Send invite"}
-        </button>
+        <div className="pi-acts">
+          <button className="btn-ghost sm" disabled={busy} onClick={send}>
+            <Mail size={13} /> {busy ? "Sending…" : waiting ? "Resend invite" : "Send invite"}
+          </button>
+          <CopyMe className="sm" />
+        </div>
       )}
     </div>
   );
@@ -52138,6 +52212,7 @@ function AutoScheduleAsk({ sub, onClose }) {
 
       {err && <p className="auto-err"><AlertTriangle size={12} /> {err}</p>}
 
+      <CopyMe />
       <div className="form-actions">
         <button className="btn-ghost" onClick={onClose}>Cancel</button>
         <button className="btn-solid" disabled={busy || !preview || !preview.configured || !preview.to}
@@ -52322,6 +52397,7 @@ function NotifyForm({ data, brand, onClose }) {
 
       {err && <p className="wl-err"><AlertTriangle size={13} /> {err}</p>}
 
+      <CopyMe />
       <div className="form-actions">
         <button className="btn-ghost" onClick={onClose}>Cancel</button>
         <button className="btn-solid" disabled={!canSend} onClick={send}>
@@ -59153,6 +59229,10 @@ iframe.dv-frame{display:block}
 .agr-sig-empty{font-size:12px;color:var(--ink-soft)}
 .agr-sig-meta{font-size:12px;color:var(--ink-soft)}
 .agr-sig.is-signed .agr-sig-meta{color:var(--brand)}
+.copy-me{display:flex;align-items:center;gap:8px;margin:10px 0;font-size:13px;color:var(--ink-soft);cursor:pointer}
+.copy-me input{width:18px;height:18px;flex:none;margin:0}
+.copy-me.sm{margin:6px 0 0;font-size:12px}
+.pi-acts{display:flex;flex-direction:column;align-items:flex-end}
 .agr-sign-here{margin-top:14px;padding:14px;border:1px solid var(--line);background:var(--paper);display:flex;flex-direction:column;gap:6px}
 @media (max-width:560px){.agr-sig-grid{grid-template-columns:1fr}}
 .agr-sign{margin:12px 0 4px;display:flex;flex-direction:column;gap:5px}

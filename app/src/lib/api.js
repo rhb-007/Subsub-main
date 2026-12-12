@@ -131,7 +131,25 @@ async function authHeaders() {
 // somebody presses anything else.
 export const IMPERSONATION_LAPSED = "subsub:impersonation-lapsed";
 
+import { sendsToSub } from "../../shared/copyme.js";
+// "ALSO SEND A COPY TO MY EMAIL" on every send to a subcontractor. One box,
+// drawn on each send screen and remembered on this device, so ticking it once
+// copies the sender on everything they send a sub. Carried here rather than
+// at each call site, because a send that forgot to pass it is a copy that
+// silently never comes. The server reads the address off the session.
+const COPY_KEY = "ss_copy_me";
+export const copyMeOn = () => { try { return localStorage.getItem(COPY_KEY) === "1"; } catch { return false; } };
+export const setCopyMe = (on) => { try { localStorage.setItem(COPY_KEY, on ? "1" : "0"); } catch { /* none */ } };
+function withCopyMe(path, options) {
+  if (!copyMeOn() || !sendsToSub(path, options.method)) return options;
+  let body = {};
+  try { body = options.body ? JSON.parse(options.body) : {}; } catch { return options; }
+  if (!body || typeof body !== "object" || Array.isArray(body)) return options;
+  return { ...options, body: JSON.stringify({ ...body, copyMe: true }) };
+}
+
 async function request(path, options = {}, retried = false) {
+  options = withCopyMe(path, options);
   const headers = { "Content-Type": "application/json", ...(await authHeaders()), ...(options.headers || {}) };
 
   const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
