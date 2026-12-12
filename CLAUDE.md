@@ -18699,6 +18699,34 @@ refactor.
   snippet and in the Branding preview. Code already pasted keeps the old words
   until it is copied again. `test:embedplace` pins the plain label and no note.
 
+- **THE HIRING SIDE MAY SIGN THE SUBSUB AGREEMENT FIRST, FROM THE AGREEMENT
+  TAB, AND EVERY VIEW OF IT SHOWS BOTH SIGNATURE BLOCKS.** Asked for as *"the
+  subsub agreement should be fully viewable (even the signature area for both
+  contractor and subcontractor)"*, *"contractor should be able to sign the
+  agreement prior to the subcontractor"* and *"sign agreement from agreement
+  tab"*. This reverses `canSign`'s `waiting_on_sub` for the hiring account, at
+  the owner's word.
+  - **Signing first fills the `countersigned_*` columns and leaves the row
+    `sent`**, because in force still needs both (`inForce` is unchanged, and
+    `m052_inv_countersigned_unsigned` still holds). The subcontractor's
+    signature then writes `countersigned` in one step, and the account's email
+    says it is in force instead of asking for a countersignature. The UPDATE is
+    guarded on `countersigned_at IS NULL`, so two presses sign once
+    (`already_signed_by_you`). SubSub's form only: their own paper still waits on
+    them. No migration. Revising a sent agreement the account already signed
+    makes an unsigned replacement, and the editor says so.
+  - **The Agreement tab has the signature box itself** (*Sign it now*, or
+    *Countersign* once they have), with *Read it first* beside it; the View
+    agreement window carries the same box. Both go through `canSign`, so the
+    tab never offers a press the route refuses.
+  - **`AgreementSignatures` draws under the document**: one block per party with
+    its defined term (Contractor / Subcontractor), the company, and who signed
+    and when or *Not signed yet*. It is UI, not part of `canonicalText`, so no
+    hash moves. Agreements only (gated on `partyTerms`; a waiver has none). In a
+    window the document is no longer a 52vh scroll box: the modal scrolls.
+  `test:agreement` (179) and `test:agrterms` (63). Refusing to sign first fails
+  two, and the old scroll box and the missing signatures fail one each.
+
 ## Working here
 
 - The app is `app/` (Vite + React, one large `App.tsx`), the API is

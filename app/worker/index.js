@@ -1251,7 +1251,7 @@ async function notifyRosterJoined(env, { accountId, companyId, engagementId, via
 // need telling about its own press. Each admin and project manager, once per
 // address, by their email setting AND their switch for that item, which is on
 // unless they turned it off. Never fails the caller.
-async function notifyDocUploaded(env, { companyId, kind, exceptAccountId = null, accountIds = null, licenseNumber = null }) {
+async function notifyDocUploaded(env, { companyId, kind, exceptAccountId = null, accountIds = null, licenseNumber = null, inForce = false }) {
   const nk = docNotifyKind(kind);
   if (!nk) return { sent: 0 };
   try {
@@ -1282,7 +1282,7 @@ async function notifyDocUploaded(env, { companyId, kind, exceptAccountId = null,
         if (seen.has(key)) continue;
         seen.add(key);
         const mail = docUploadedEmail({ firstName: String(u.name || "").split(" ")[0], companyName: co.company,
-          kind: nk, label: docNotifyLabel(nk), link, licenseNumber });
+          kind: nk, label: docNotifyLabel(nk), link, licenseNumber, inForce });
         const result = await sendEmail(env, { to, notice: mail.notice, subject: mail.subject, text: mail.text, html: mail.html });
         await logMail(env, { accountId, companyId, to, kind: `doc_uploaded_${nk}`, subject: mail.subject, result, sentBy: null });
         if (result.ok) sent++;
@@ -15897,16 +15897,24 @@ app.post("/api/agreements/:id/countersign", requireRole("admin", "pm"), async (c
       return c.json({ error: "name_mismatch", expected: me?.name || null }, 400);
     }
 
-    await c.env.DB.prepare(
-      `UPDATE agreements SET status = 'countersigned', countersigned_at = CURRENT_TIMESTAMP,
+    // SIGNING FIRST is the same signature on a row still `sent`: the columns
+    // are filled and the status waits for the subcontractor, whose signature
+    // then puts it in force. Guarded on countersigned_at being empty, so two
+    // presses sign once.
+    const res = await c.env.DB.prepare(
+      `UPDATE agreements SET
+         status = CASE WHEN status = 'signed' THEN 'countersigned' ELSE status END,
+         countersigned_at = CURRENT_TIMESTAMP,
          countersigned_by = ?, countersigned_by_name = ?, countersigned_by_email = ?,
          countersigned_ip = ?
-       WHERE id = ? AND status = 'signed'`
+       WHERE id = ? AND countersigned_at IS NULL
+         AND (status = 'signed' OR (status = 'sent' AND source = 'subsub_standard'))`
     ).bind(userId, me?.name || null, me?.email || null,
       c.req.header("CF-Connecting-IP") || null, id).run();
+    if (!res?.meta?.changes) return c.json({ error: "already_answered" }, 409);
 
     await logEvent(c.env, accountId, userId, "agreement_countersigned", id,
-      { companyId: row.company_id });
+      { companyId: row.company_id, first: row.status === "sent" });
     const after = await c.env.DB.prepare(`SELECT * FROM agreements WHERE id = ?`).bind(id).first();
     return c.json({ ok: true, agreement: agreementToJs(after, { document: renderStored(after) }) });
   } catch (err) {
@@ -16041,15 +16049,19 @@ app.post("/api/my-agreements/:id/sign", async (c) => {
     const hash = await sha256Hex(canonicalText(rendered));
 
     await c.env.DB.prepare(
-      `UPDATE agreements SET status = 'signed', signed_at = CURRENT_TIMESTAMP,
+      // Signed already by the hiring side, their signature completes it.
+      `UPDATE agreements SET
+         status = CASE WHEN countersigned_at IS NOT NULL THEN 'countersigned' ELSE 'signed' END,
+         signed_at = CURRENT_TIMESTAMP,
          signed_by = ?, signed_by_name = ?, signed_by_email = ?, signed_ip = ?,
          doc_sha256 = ?
        WHERE id = ? AND status = 'sent'`
     ).bind(userId, me?.name || null, me?.email || null,
       c.req.header("CF-Connecting-IP") || null, hash, id).run();
 
-    await logEvent(c.env, row.account_id, userId, "agreement_signed", id, { companyId });
-    await notifyDocUploaded(c.env, { companyId, kind: "contract", accountIds: [row.account_id] });
+    const completed = !!row.countersigned_at;
+    await logEvent(c.env, row.account_id, userId, "agreement_signed", id, { companyId, completed });
+    await notifyDocUploaded(c.env, { companyId, kind: "contract", accountIds: [row.account_id], inForce: completed });
     const after = await c.env.DB.prepare(`SELECT * FROM agreements WHERE id = ?`).bind(id).first();
     return c.json({ ok: true, agreement: agreementToJs(after, { document: renderStored(after) }) });
   } catch (err) {

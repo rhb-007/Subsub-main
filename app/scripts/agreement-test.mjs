@@ -327,11 +327,6 @@ console.log("\n-- signing, which takes both parties --");
   await call(env, `/api/subs/${SUB_CO}/agreement`, { method: "POST", body: {} });
   const id = db.prepare(`SELECT id FROM agreements`).get().id;
 
-  const early = await call(env, `/api/agreements/${id}/countersign`,
-    { method: "POST", body: { typedName: "Dana Ruiz" } });
-  ck("the hiring account cannot countersign before the subcontractor has signed",
-    early.status === 409 && early.body.error === "waiting_on_sub",
-    `${early.status} ${early.body.error}`);
 
   const wrongName = await call(env, `/api/my-agreements/${id}/sign`,
     { method: "POST", seat: SUB_SEAT, body: { typedName: "Somebody Else" } });
@@ -395,6 +390,47 @@ console.log("\n-- signing, which takes both parties --");
     !!both.signed_at && !!both.countersigned_at);
   ck("and the hiring signature names its own signer",
     both.countersigned_by === "u_gc" && both.countersigned_by_name === "Dana Ruiz");
+}
+
+console.log("\n-- the hiring account may sign FIRST --");
+{
+  const db = seed(); const env = ENV(db);
+  await call(env, `/api/subs/${SUB_CO}/agreement`, { method: "POST", body: {} });
+  const id = db.prepare(`SELECT id FROM agreements`).get().id;
+
+  const first = await call(env, `/api/agreements/${id}/countersign`,
+    { method: "POST", body: { typedName: "Dana Ruiz" } });
+  ck("the hiring account signs before the subcontractor", first.status === 200, `${first.status} ${first.body.error || ""}`);
+  ck("it stays sent, still waiting on them to sign",
+    first.body.agreement?.status === "sent" && first.body.agreement?.waitingOn === "sub_sign"
+      && first.body.agreement?.inForce === false, JSON.stringify(first.body.agreement && { s: first.body.agreement.status, w: first.body.agreement.waitingOn }));
+  ck("and their signature is recorded", !!first.body.agreement?.countersignedAt
+    && first.body.agreement?.countersignedByName === "Dana Ruiz");
+  ck("and the line says so", A.agreementStateText(first.body.agreement, { subName: "Bay Roofing", hiringName: "you" })
+    === "You signed it. Waiting for Bay Roofing to sign.");
+
+  const again = await call(env, `/api/agreements/${id}/countersign`,
+    { method: "POST", body: { typedName: "Dana Ruiz" } });
+  ck("signing twice is refused by name", again.status === 409 && again.body.error === "already_signed_by_you",
+    `${again.status} ${again.body.error}`);
+
+  const subSigns = await call(env, `/api/my-agreements/${id}/sign`,
+    { method: "POST", seat: SUB_SEAT, body: { typedName: "Rae Okafor" } });
+  ck("the subcontractor's signature puts it in force in one step",
+    subSigns.status === 200 && subSigns.body.agreement?.status === "countersigned"
+      && subSigns.body.agreement?.inForce === true && subSigns.body.agreement?.waitingOn === null,
+    `${subSigns.status} ${subSigns.body.agreement?.status}`);
+  const row = db.prepare(`SELECT * FROM agreements WHERE id = ?`).get(id);
+  ck("with both signatures on the row", !!row.signed_at && !!row.countersigned_at);
+
+  // Their own paper is not signed here first: there is no SubSub document.
+  const db2 = seed(); const env2 = ENV(db2);
+  await call(env2, `/api/subs/${SUB_CO}/agreement`, { method: "POST", body: { source: "uploaded" } });
+  const up = db2.prepare(`SELECT id, source FROM agreements`).get();
+  const upFirst = await call(env2, `/api/agreements/${up.id}/countersign`,
+    { method: "POST", body: { typedName: "Dana Ruiz" } });
+  ck("an uploaded agreement still waits on them", up.source !== "uploaded"
+    || (upFirst.status === 409 && upFirst.body.error === "waiting_on_sub"), `${up.source} ${upFirst.status} ${upFirst.body.error}`);
 }
 
 console.log("\n-- the roster, which is where the old bug showed --");

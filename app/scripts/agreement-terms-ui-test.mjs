@@ -79,6 +79,7 @@ const api = serveApi({ port: API, routes: (path, method, body) => {
   if (path.startsWith("/api/uploads/") && method === "PUT") { calls.push(["upload", path]); return [200, { key: "acc_out/contract/x-signed.pdf" }]; }
   if (path === `/api/subs/${SUB.id}/documents/contract` && method === "POST") { calls.push(["doc", body]); return [200, { ok: true }]; }
   if (path === "/api/agreements/ag_1/countersign" && method === "POST") { calls.push(["countersign", body]); return [200, { ok: true }]; }
+  if (path === "/api/agreements/ag_first/countersign" && method === "POST") { calls.push(["signfirst", body]); return [200, { ok: true }]; }
   if (path === "/api/notify/documents" && method === "POST") { calls.push(["docreq", body]); return [200, { ok: true, to: "rae@bay.test" }]; }
   if (path === "/api/agreements/ag_old/resend" && method === "POST") { calls.push(["resend", body]); return [200, { ok: true, to: "rae@bay.test" }]; }
   if (path === `/api/subs/${SUB.id}/agreement`) {
@@ -411,6 +412,52 @@ try {
     for (let n = 0; n < 30 && !issued.length; n++) await wait(150);
     t.ck("sending asks the server to replace the one they have",
       issued[0]?.replace === true && issued[0]?.terms?.warrantyMonths === 30, JSON.stringify(issued[0] && { r: issued[0].replace, w: issued[0].terms?.warrantyMonths }));
+    t.ck("nothing crashed", crashes.length === 0, crashes.join(" | "));
+    await ctx.close();
+    LIVE = null;
+  }
+
+  console.log("\n-- the hiring side signs first, on the tab, and the whole document shows both signature blocks --");
+  {
+    calls = [];
+    const long = Array.from({ length: 15 }, (_, i) => ({ id: `s${i}`, heading: `${i + 1}. Section`,
+      paragraphs: ["A long paragraph about the terms of this agreement that runs to more than one line on a wide window. ".repeat(3)] }));
+    LIVE = { id: "ag_first", status: "sent", source: "subsub_standard", waitingOn: "sub_sign", issuedAt: "2026-11-21 10:00:00",
+      inForce: false, terms: STANDING, parties: PARTIES,
+      document: { templateId: "subsub-standard-subcontract", templateVersion: "1.2.0", title: "SubSub Standard Subcontractor Agreement",
+        partyTerms: { hiring: "Contractor", hired: "Subcontractor" }, sections: long },
+      sends: [{ kind: "issued", at: "2026-11-21 10:00:00", by: "Richard Braun", to: "rae@bay.test", emailed: true, emailTried: true }] };
+    const { ctx, page, crashes } = await visitApp(browser, { host: "outerhome", webPort: WEB,
+      seat: { userId: "u_rb", accountId: "acc_out" }, viewport: { width: 1280, height: 1000 } });
+    await wait(2200);
+    await openCard(page);
+    t.ck("the tab offers to sign before they have",
+      await page.evaluate(() => !!document.querySelector('.agr-panel [data-sign="tab"] [data-act="hiring-sign"]')));
+    t.ck("and the button says what it does",
+      await page.evaluate(() => /Sign it now/.test(document.querySelector('.agr-panel [data-act="hiring-sign"]')?.innerText || "")));
+
+    await page.type('.agr-panel [data-sign-input="tab"]', "Richard Braun");
+    await wait(200);
+    await page.evaluate(() => document.querySelector('.agr-panel [data-sign="tab"] [data-act="hiring-sign"]')?.click());
+    for (let n = 0; n < 30 && !calls.some((c) => c[0] === "signfirst"); n++) await wait(150);
+    t.ck("signing on the tab sends the typed name", calls.find((c) => c[0] === "signfirst")?.[1]?.typedName === "Richard Braun",
+      JSON.stringify(calls));
+    await page.evaluate(() => document.querySelector('.agr-panel [data-act="view"]')?.click());
+    await wait(500);
+    const doc = await page.evaluate(() => {
+      const d = document.querySelector(".modal .agr-doc");
+      const sigs = [...document.querySelectorAll(".modal .agr-sigs .agr-sig")].map((x) => ({ party: x.dataset.party, text: x.innerText }));
+      return d && { maxH: getComputedStyle(d).maxHeight, inner: d.scrollHeight - d.clientHeight, sigs,
+        last: /15\. Section/.test(d.innerText), modalSign: !!document.querySelector('.modal [data-act="hiring-sign"]') };
+    });
+    t.ck("in the window the document is not a short scroll box", doc?.maxH === "none" && doc?.inner <= 1, JSON.stringify(doc && { m: doc.maxH, i: doc.inner }));
+    t.ck("every section is there", doc?.last === true);
+    t.ck("with a signature block for each party", doc?.sigs.length === 2
+      && /Contractor/i.test(doc.sigs[0].text) && /Outerhome LLC/.test(doc.sigs[0].text)
+      && /Subcontractor/i.test(doc.sigs[1].text) && /Bay Roofing/.test(doc.sigs[1].text)
+      && doc.sigs.every((x) => /Not signed yet/.test(x.text)), JSON.stringify(doc?.sigs));
+    t.ck("and it can be signed from the window too", doc?.modalSign === true);
+
     t.ck("nothing crashed", crashes.length === 0, crashes.join(" | "));
     await ctx.close();
     LIVE = null;

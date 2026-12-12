@@ -607,12 +607,15 @@ The ${account?.name || "team"} team`;
 // certificate, a bond, a W-9, a license number, or your agreement signed.
 // A signed agreement is not in force until this account countersigns it,
 // so that one says so and asks for it.
-function docUploadedEmailRaw({ firstName, companyName, kind, label, link, licenseNumber = null }) {
+function docUploadedEmailRaw({ firstName, companyName, kind, label, link, licenseNumber = null, inForce = false }) {
   const who = companyName || "A company on your roster";
   const what = kind === "agreement" ? "signed your subcontractor agreement"
     : kind === "license" ? `added their license number${licenseNumber ? ` (${licenseNumber})` : ""}`
     : `uploaded their ${kind === "w9" ? "IRS Form W-9" : String(label || "document").toLowerCase()}`;
-  const ask = kind === "agreement"
+  // Signed by you first, their signature completes it: nothing left to ask.
+  const ask = kind === "agreement" && inForce
+    ? "You had already signed it, so it is now in force. Open their card to read it:"
+    : kind === "agreement"
     ? "It is not in force until you countersign it. Open their card to read it and countersign:"
     : kind === "license" ? "Open their card to see what the state register says:"
     : "Open their card to review it:";
@@ -624,7 +627,8 @@ ${ask}
 ${link}
 
 ${NOREPLY}`;
-  const subject = kind === "agreement" ? `${who} signed your agreement: countersign it`
+  const subject = kind === "agreement" && inForce ? `${who} signed your agreement: it's in force`
+    : kind === "agreement" ? `${who} signed your agreement: countersign it`
     : kind === "license" ? `${who} added their license number`
     : `${who} uploaded their ${kind === "w9" ? "IRS Form W-9" : String(label || "document").toLowerCase()}`;
   return { subject, text, html: linkAlso(textToHtml(text, null), link) };

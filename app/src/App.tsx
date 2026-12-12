@@ -116,7 +116,7 @@ import { DRAFT_LONG_EDGE, DRAFT_QUALITY, DRAFT_REFUSALS, MAX_CAPTION,
   MAX_DRAFT_PHOTOS, MAX_DRAFT_BYTES, whyNotDraft } from "../shared/photodraft.js";
 import { SUMMARY_REFUSALS, countComments, whyNotSummary } from "../shared/inspectsummary.js";
 import { AUTO_TRIES, isTurnaroundKind } from "../shared/autopick.js";
-import { agreementStateText, renderAgreement } from "../shared/agreement.js";
+import { agreementStateText, renderAgreement, canSign as canSignAgreement, signRefusalText } from "../shared/agreement.js";
 import { typedNameMatches, typedNameHint } from "../shared/typedname.js";
 import { ENGAGED_AS, engagedAs, isHandyman, engagedSeatLabel, jobHiresWord,
   mayEngageHandyman, mayCover, tradesAllowed, requiredDocsFor, needsLicense,
@@ -40253,7 +40253,7 @@ function PassportConnectBox({ slug, seat, refCode, name, cx, ring = 0 }) {
             <button className="btn-ghost pp-sbtn" disabled={!!opening} onClick={downloadAgreement}>
               <Download size={16} /> {opening === "agreement" ? "Downloading…" : "Download"}</button>
           </div>
-          {showAgr && <AgreementDoc document={agr.document} />}
+          {showAgr && <AgreementDoc document={agr.document} agreement={agr} />}
         </div>
       )}
     </>);
@@ -42601,7 +42601,38 @@ function ContractorPortal({ weather = null, sub, jobs, pane, mine, elsewhere = [
 // the template: the browser and the Worker rendering the same contract
 // separately would be two documents that agree until one of them is edited,
 // and the one that is hashed is the Worker's.
-function AgreementDoc({ document: doc }) {
+// The signature area, drawn under every SubSub agreement: one block per
+// party, with who signed and when, or an empty line still to be signed. It is
+// not part of the hashed text (canonicalText reads the sections only), so it
+// can say what has happened since issue without changing what was signed.
+function AgreementSignatures({ doc, agreement }) {
+  // Agreements only: a lien waiver goes through AgreementDoc too and carries
+  // no party terms, and its signature is recorded on its own panel.
+  if (!doc.partyTerms) return null;
+  const T = doc.partyTerms;
+  const p = agreement?.parties || {};
+  const blocks = [
+    { key: "hiring", role: T.hiring, company: p.hiring?.name, by: agreement?.countersignedByName, at: agreement?.countersignedAt },
+    { key: "sub", role: T.hired, company: p.sub?.name, by: agreement?.signedByName, at: agreement?.signedAt },
+  ];
+  return (
+    <section className="agr-sigs" data-sigs="1">
+      <h5>Signatures</h5>
+      <div className="agr-sig-grid">
+        {blocks.map((b) => (
+          <div key={b.key} className={`agr-sig${b.at ? " is-signed" : ""}`} data-party={b.key}>
+            <span className="agr-sig-role">{b.role}</span>
+            <b className="agr-sig-co">{b.company || "\u00a0"}</b>
+            <div className="agr-sig-line">{b.at ? <span className="agr-sig-name">{b.by}</span> : <span className="agr-sig-empty">Not signed yet</span>}</div>
+            <span className="agr-sig-meta">{b.at ? `Signed ${stampDay(b.at)}` : "Signature and date"}</span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function AgreementDoc({ document: doc, agreement = null }) {
   if (!doc) return null;
   if (doc.unavailable) {
     // Loud rather than blank. A missing template version means this build
@@ -42626,6 +42657,7 @@ function AgreementDoc({ document: doc }) {
           {s.paragraphs.map((p, i) => <p key={i}>{p}</p>)}
         </section>
       ))}
+      <AgreementSignatures doc={doc} agreement={agreement} />
     </div>
   );
 }
@@ -42664,7 +42696,7 @@ function SignAgreement({ agreement, myName, onClose, onDone }) {
         <p className="form-sub">
           {tt("SubSub's standard form, with")}{" "}{agreement.accountName}{" "}{tt("filled in as the hiring party. Read it, then sign at the bottom. Signing binds you to these terms for work you take from")}{" "}{agreement.accountName}{" "}{tt("— and from them only: every company that hires you asks separately.")}
         </p>
-        <AgreementDoc document={agreement.document} />
+        <AgreementDoc document={agreement.document} agreement={agreement} />
 
         {!declining && <>
           <div className="agr-sign">
@@ -42827,6 +42859,39 @@ function AgreementPanel({ sub, canManage, myName, onChanged, onViewFile, onUploa
     }
   }, [data?.preview, data?.parties, terms, party]);
 
+  // Whether this account may put its signature on SubSub's form now: after
+  // the subcontractor (countersigning), or BEFORE them. canSign is the rule the
+  // route enforces, read here so the tab cannot offer a press it refuses.
+  const agLive = data?.agreement || null;
+  const hiringCanSign = !!(canManage && agLive && agLive.source === "subsub_standard"
+    && canSignAgreement(agLive, { asSub: false }).ok);
+  const signWord = agLive?.status === "signed" ? "Countersign" : "Sign it now";
+  const hiringSignBox = (inModal) => (
+    <>
+      <div className="agr-sign">
+        <label>
+          Type your full name to sign
+          <input value={typed} onChange={(e) => setTyped(e.target.value)} data-sign-input={inModal ? "modal" : "tab"}
+            placeholder={myName || "Your name"} autoComplete="off" />
+        </label>
+        {!typedNameMatches(typed, myName) && typed.trim() !== "" && (
+          <span className="cx-sub">That does not match {myName}, the name on your account.</span>
+        )}
+      </div>
+      <div className={inModal ? "form-actions" : "agr-actions"}>
+        {!inModal && <button className="btn-ghost sm" type="button" onClick={() => setPreview(true)}><Eye size={13} /> Read it first</button>}
+        <button className={`btn-solid${inModal ? "" : " sm"}`} type="button" data-act="hiring-sign"
+          disabled={busy || !typedNameMatches(typed, myName)}
+          onClick={async () => {
+            const ok = await act(() => api.countersignAgreement(agLive.id, typed), "countersign");
+            if (ok) { setTyped(""); setPreview(false); }
+          }}>
+          {busy ? "Signing…" : signWord}
+        </button>
+      </div>
+    </>
+  );
+
   // A load that has not answered, or failed, still draws the panel. Returning
   // nothing here left the Agreement tab blank with the reason hidden.
   if (!data) {
@@ -42871,6 +42936,7 @@ function AgreementPanel({ sub, canManage, myName, onChanged, onViewFile, onUploa
       setErr(code === "name_mismatch"
         ? `Type your name exactly as it appears on your account: ${e.body.expected || myName}`
         : code === "already_issued" ? "There is already an agreement with them."
+        : code === "already_signed_by_you" || code === "already_answered" || code === "waiting_on_sub" ? signRefusalText(code)
         : code === "no_email_on_file" ? `${sub.company} has no email on file. Add one on Edit, then resend.`
         : code === "rate_limited" ? "It was resent a few times this hour already. Try again later."
         : code === "not_waiting_on_them" ? "They have already answered it, so there is nothing to remind them about."
@@ -43068,7 +43134,7 @@ function AgreementPanel({ sub, canManage, myName, onChanged, onViewFile, onUploa
         </ul>
         {canManage && mode === "revise" && ag.status === "sent" && ag.source === "subsub_standard" ? <>
           {terms && editor({ ...data.previewTerms, ...(ag.terms || {}) }, pickParty(ag.parties?.hiring || data.parties?.hiring))}
-          <p className="cx-sub">Sending replaces the one {sub.company} has now. They're emailed the new version to sign.</p>
+          <p className="cx-sub">Sending replaces the one {sub.company} has now. They're emailed the new version to sign.{ag.countersignedAt ? " You'll sign the new version again." : ""}</p>
           <div className="agr-actions">
             <button className="btn-ghost sm" type="button" onClick={() => setPreview(true)}><Eye size={13} /> Preview</button>
             <button className="btn-solid sm" type="button" data-act="send-revised" disabled={busy}
@@ -43119,20 +43185,14 @@ function AgreementPanel({ sub, canManage, myName, onChanged, onViewFile, onUploa
               {busy ? "Sending…" : sends.some((x) => x.emailed) ? "Resend" : "Email it to them"}
             </button>
           )}
-          {canManage && ag.waitingOn === "hiring_countersign" && (
+          {canManage && ag.waitingOn === "hiring_countersign" && ag.source === "uploaded" && (
             // An uploaded agreement has no SubSub document to open, so this is
             // one press rather than a modal: what is being confirmed is that
             // the paper they sent back is the form you sent out.
-            ag.source === "uploaded" ? (
-              <button className="btn-solid sm" type="button" disabled={busy}
-                onClick={() => act(() => api.countersignAgreement(ag.id, myName), "countersign")}>
-                Confirm it's the one you sent
-              </button>
-            ) : (
-              <button className="btn-solid sm" type="button" onClick={() => setPreview(true)}>
-                Countersign
-              </button>
-            )
+            <button className="btn-solid sm" type="button" disabled={busy}
+              onClick={() => act(() => api.countersignAgreement(ag.id, myName), "countersign")}>
+              Confirm it's the one you sent
+            </button>
           )}
           {canManage && !ag.inForce && (
             <button className="btn-ghost sm" type="button" disabled={busy}
@@ -43141,6 +43201,15 @@ function AgreementPanel({ sub, canManage, myName, onChanged, onViewFile, onUploa
             </button>
           )}
         </div>}
+        {/* SIGNED ON THE TAB ITSELF, before or after the subcontractor. Read it
+            first with View agreement; the signature area there shows both. */}
+        {hiringCanSign && mode !== "revise" && (
+          <div className="agr-sign-here" data-sign="tab">
+            <b>{ag.status === "signed" ? `${sub.company} signed it. Countersign to put it in force.`
+              : `Sign it now, and it is in force the moment ${sub.company} signs.`}</b>
+            {hiringSignBox(false)}
+          </div>
+        )}
       </>}
 
       {note && <p className="agr-note" role="status">{note}</p>}
@@ -43160,29 +43229,9 @@ function AgreementPanel({ sub, canManage, myName, onChanged, onViewFile, onUploa
                 the form. It was cut back to that one line once before and is
                 now gone. `reviewed` in agreement-standard.js is untouched and
                 still null: the flag is the record. */}
-            <AgreementDoc document={(mode === "revise" ? livePreview : ag?.document) || livePreview} />
-            {canManage && ag?.waitingOn === "hiring_countersign" && <>
-              <div className="agr-sign">
-                <label>
-                  Type your full name to countersign
-                  <input value={typed} onChange={(e) => setTyped(e.target.value)}
-                    placeholder={myName || "Your name"} autoComplete="off" />
-                </label>
-                {!typedNameMatches(typed, myName) && typed.trim() !== "" && (
-                  <span className="cx-sub">That does not match {myName}, the name on your account.</span>
-                )}
-              </div>
-              <div className="form-actions">
-                <button className="btn-solid" type="button"
-                  disabled={busy || !typedNameMatches(typed, myName)}
-                  onClick={async () => {
-                    await act(() => api.countersignAgreement(ag.id, typed), "countersign");
-                    setPreview(false);
-                  }}>
-                  {busy ? "Signing…" : "Countersign"}
-                </button>
-              </div>
-            </>}
+            <AgreementDoc document={(mode === "revise" ? livePreview : ag?.document) || livePreview}
+              agreement={mode === "revise" ? null : ag} />
+            {hiringCanSign && mode !== "revise" && hiringSignBox(true)}
           </div>
         </Modal>
       )}
@@ -43556,7 +43605,7 @@ function MyAgreements({ myName, onUploadSigned = null }) {
                 {tt("With")}{" "}{open.accountName}. {agreementStateText(open, { subName: "You", hiringName: open.accountName })}
                 {open.signedAt ? ` Signed by ${open.signedByName} on ${formatExpiry(String(open.signedAt).slice(0, 10))}.` : ""}
               </p>
-              <AgreementDoc document={open.document} />
+              <AgreementDoc document={open.document} agreement={open} />
             </div>
           </Modal>)}
     </div>
@@ -59090,6 +59139,22 @@ iframe.dv-frame{display:block}
 .agr-sec h5{margin:0 0 6px;font-size:13px;font-weight:700;letter-spacing:.01em}
 .agr-sec p{margin:0 0 7px;max-width:72ch}
 .agr-doc-gone{display:flex;flex-direction:column;gap:6px;max-height:none}
+/* In a window the whole document is read through, signatures included: the
+   modal scrolls, not a short box inside it. */
+.modal .agr-doc{max-height:none;overflow:visible}
+.agr-sigs{margin:22px 0 4px;padding-top:16px;border-top:1px solid var(--line)}
+.agr-sigs h5{margin:0 0 12px;font-size:13px;font-weight:700}
+.agr-sig-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.agr-sig{display:flex;flex-direction:column;gap:4px;padding:12px 14px;border:1px solid var(--line);background:var(--card)}
+.agr-sig-role{font-size:11.5px;color:var(--ink-soft);font-variant-caps:all-small-caps;letter-spacing:.04em}
+.agr-sig-co{font-size:14px}
+.agr-sig-line{min-height:34px;display:flex;align-items:flex-end;border-bottom:1px solid var(--ink);padding-bottom:3px;margin-top:6px}
+.agr-sig-name{font-family:"Brush Script MT","Segoe Script","Snell Roundhand",cursive;font-size:22px;line-height:1.1}
+.agr-sig-empty{font-size:12px;color:var(--ink-soft)}
+.agr-sig-meta{font-size:12px;color:var(--ink-soft)}
+.agr-sig.is-signed .agr-sig-meta{color:var(--brand)}
+.agr-sign-here{margin-top:14px;padding:14px;border:1px solid var(--line);background:var(--paper);display:flex;flex-direction:column;gap:6px}
+@media (max-width:560px){.agr-sig-grid{grid-template-columns:1fr}}
 .agr-sign{margin:12px 0 4px;display:flex;flex-direction:column;gap:5px}
 .agr-sign label{display:flex;flex-direction:column;gap:5px;font-size:12.5px;font-weight:600}
 .agr-sign input{font-size:16px;padding:9px 11px}

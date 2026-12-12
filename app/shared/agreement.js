@@ -267,8 +267,12 @@ export function agreementStateText(agreement, { subName = "They", hiringName = "
   const mid = subName === "You" ? "you" : subName;
   switch (agreement.status) {
     case "sent":
-      return agreement.source === "uploaded"
-        ? `Waiting for ${mid} to upload a signed agreement.`
+      if (agreement.source === "uploaded") return `Waiting for ${mid} to upload a signed agreement.`;
+      // The hiring side may sign FIRST. Their signature is recorded and the
+      // row stays `sent`, because the document is still waiting on the other
+      // party; the sub's signature then puts it in force in one step.
+      return hiringSigned(agreement)
+        ? `${cap1(hiringName)} signed it. Waiting for ${mid} to sign.`
         : `Waiting for ${mid} to sign.`;
     case "signed": return `${subName} signed it. Waiting for ${hiringName} to countersign.`;
     case "countersigned": return "Signed by both parties.";
@@ -294,16 +298,27 @@ export function canSign(agreement, { asSub = false } = {}) {
     if (agreement.status !== "sent") return { ok: false, reason: "already_answered" };
     return { ok: true };
   }
-  if (agreement.status === "sent") return { ok: false, reason: "waiting_on_sub" };
+  // The hiring account may sign before the subcontractor, on SubSub's own
+  // form, once. It is still `sent` afterwards: in force needs both.
+  if (agreement.status === "sent") {
+    if (agreement.source === "uploaded") return { ok: false, reason: "waiting_on_sub" };
+    if (hiringSigned(agreement)) return { ok: false, reason: "already_signed_by_you" };
+    return { ok: true, first: true };
+  }
   if (agreement.status !== "signed") return { ok: false, reason: "already_answered" };
   return { ok: true };
 }
+
+// Whether the hiring side has put its signature on it, either spelling.
+export const hiringSigned = (a) => !!(a?.countersigned_at || a?.countersignedAt);
+const cap1 = (x) => { const t = String(x || ""); return t.charAt(0).toUpperCase() + t.slice(1); };
 
 export function signRefusalText(reason) {
   switch (reason) {
     case "no_agreement": return "There is no agreement to sign.";
     case "upload_instead": return "This one is signed on paper and uploaded, not signed here.";
     case "waiting_on_sub": return "They have not signed it yet.";
+    case "already_signed_by_you": return "You've already signed it. It's waiting on them.";
     case "already_answered": return "That agreement has already been answered.";
     default: return "That cannot be signed.";
   }
