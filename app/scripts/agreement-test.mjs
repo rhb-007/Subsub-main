@@ -78,10 +78,11 @@ const seed = () => {
 
 const ENV = (db) => ({ DB: makeD1(db) });
 
-const call = async (env, path, { method = "GET", seat = { u: "u_gc", a: GC }, body } = {}) => {
+const call = async (env, path, { method = "GET", seat = { u: "u_gc", a: GC }, body, ip } = {}) => {
   const res = await worker.fetch(new Request(`https://api.subsub.work${path}`, {
     method,
-    headers: { "X-User-Id": seat.u, "X-Account-Id": seat.a, "Content-Type": "application/json" },
+    headers: { "X-User-Id": seat.u, "X-Account-Id": seat.a, "Content-Type": "application/json",
+      ...(ip ? { "CF-Connecting-IP": ip } : {}) },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   }), env);
   return { status: res.status, body: await res.json().catch(() => ({})) };
@@ -348,7 +349,7 @@ console.log("\n-- signing, which takes both parties --");
       && !db.prepare(`SELECT 1 FROM agreement_signers WHERE agreement_id = ?`).get(id));
 
   const signed = await call(env, `/api/my-agreements/${id}/sign`,
-    { method: "POST", seat: SUB_SEAT,
+    { method: "POST", seat: SUB_SEAT, ip: "203.0.113.7",
       // A hash the caller names is ignored. Signing one document and
       // recording another is the whole thing the hash exists to prevent.
       body: { typedName: "  rae   OKAFOR ", title: "Owner", docSha256: "deadbeef" } });
@@ -392,11 +393,17 @@ console.log("\n-- signing, which takes both parties --");
     `${subCounters.status} ${subCounters.body.error}`);
 
   const counter = await call(env, `/api/agreements/${id}/countersign`,
-    { method: "POST", body: { typedName: "Dana Ruiz", title: "President" } });
+    { method: "POST", ip: "2001:db8::42", body: { typedName: "Dana Ruiz", title: "President" } });
   ck("the hiring account countersigns", counter.status === 200
     && counter.body.agreement?.status === "countersigned", `${counter.status}`);
   ck("and NOW it is in force", counter.body.agreement?.inForce === true);
   ck("with nobody waiting on anybody", counter.body.agreement?.waitingOn === null);
+  // EACH SIGNATURE CARRIES THE ADDRESS IT WAS SIGNED FROM, read off the
+  // connection and never the body, and the reply hands both to the screen.
+  ck("the subcontractor's signing IP is on the agreement",
+    counter.body.agreement?.signedIp === "203.0.113.7", counter.body.agreement?.signedIp);
+  ck("and the hiring side's, IPv6 included",
+    counter.body.agreement?.countersignedIp === "2001:db8::42", counter.body.agreement?.countersignedIp);
 
   const both = db.prepare(`SELECT * FROM agreements WHERE id = ?`).get(id);
   ck("both signatures are on the row -- the CHECK.sql invariant",
@@ -586,8 +593,10 @@ console.log("\n-- the subcontractor's own list, across every client --");
     JSON.stringify(mine.body.map((r) => r.accountName)));
   ck("and carries the document itself, not a reference to one",
     mine.body.every((r) => r.document?.sections?.length > 0));
-  ck("the signer's IP is never sent to a browser",
-    !JSON.stringify(mine.body).includes("signed_ip") && !JSON.stringify(mine.body).includes("signedIp"));
+  // The signing IP IS shown now, under each signature, at the owner's word.
+  // What still never leaves is the raw row: the screen reads agreementToJs.
+  ck("the raw agreement row is never sent to a browser",
+    !JSON.stringify(mine.body).includes("signed_ip") && !JSON.stringify(mine.body).includes("signed_by_email"));
 
   // SCOPED BY `company_id = mine`, read off the seat and never the URL. Seeded
   // directly, because the only way to prove the WHERE clause is to put a row

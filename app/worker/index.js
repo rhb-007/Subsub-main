@@ -15547,8 +15547,6 @@ async function agreementParties(env, accountId, companyId) {
   };
 }
 
-// The row, as the browser reads it. Never the raw row: `signed_ip` is kept
-// for the record and is nobody's to display.
 // THE ACCOUNT'S TIME ZONE, which every signature on its agreements is stated
 // in. Its own choice first (122's account_settings), then its company's state,
 // then the state most of its buildings are in. Null when none of those says,
@@ -15645,6 +15643,11 @@ const agreementToJs = (r, extra = {}) => !r ? null : ({
   issuedAt: r.issued_at || null,
   signedAt: r.signed_at || null,
   signedByName: r.signed_by_name || null,
+  // The address each side signed from, shown under their signature as one more
+  // thing the signature can be checked against. Recorded since 052; it was
+  // kept off the screen until the owner asked for it on the document.
+  signedIp: r.signed_ip || null,
+  countersignedIp: r.countersigned_ip || null,
   countersignedAt: r.countersigned_at || null,
   countersignedByName: r.countersigned_by_name || null,
   declinedAt: r.declined_at || null,

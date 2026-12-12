@@ -20034,6 +20034,17 @@ refactor.
   `test:agreement` (204), `test:agrterms` (70), `test:portalagr` (13); dropping
   the account zone and dropping the title check each fail their own assertions.
 
+- **AND EACH SIGNATURE SHOWS THE IP ADDRESS IT WAS SIGNED FROM.** Asked for
+  as "an additional layer of validation". `signed_ip` and `countersigned_ip`
+  have been recorded since 052, read off `CF-Connecting-IP` and never the body,
+  and were deliberately kept off every screen. This reverses that, at the
+  owner's word: `agreementToJs` carries `signedIp` and `countersignedIp`, and
+  the signature block and the PDF draw an *IP address* line under Signed, only
+  on a side that has signed and only when one was recorded. The raw row still
+  never leaves (no `signed_by_email`). No migration. `test:agreement` (206)
+  sends both an IPv4 and an IPv6 address; `test:myagrui` (16) reads the line,
+  and removing it fails one assertion.
+
 - **VIEW AS A SEAT READS THAT SEAT'S INBOX, READ ONLY.** Reported as viewing a
   subcontractor's seat and finding the admin's own inbox. Under View as every
   request is still the admin's, so `/api/threads` answered for the admin.

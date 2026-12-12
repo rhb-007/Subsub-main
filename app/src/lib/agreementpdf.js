@@ -79,13 +79,14 @@ export async function agreementPdf({ document: doc, agreement, locale }) {
   }
 
   // THE SIGNATURE BLOCK. Each party: the signature as typed, a line, then the
-  // name, the title and the exact minute with its time zone.
+  // name, the title, the exact minute with its time zone, and the address it
+  // was signed from.
   const T = doc.partyTerms || { hiring: "Contractor", hired: "Subcontractor" };
   const p = agreement?.parties || {};
   const sg = agreement?.signers || {};
   const blocks = [
-    { role: T.hiring, company: p.hiring?.name, by: agreement?.countersignedByName, at: agreement?.countersignedAt, s: sg.hiring },
-    { role: T.hired, company: p.sub?.name, by: agreement?.signedByName, at: agreement?.signedAt, s: sg.sub },
+    { role: T.hiring, company: p.hiring?.name, by: agreement?.countersignedByName, at: agreement?.countersignedAt, ip: agreement?.countersignedIp, s: sg.hiring },
+    { role: T.hired, company: p.sub?.name, by: agreement?.signedByName, at: agreement?.signedAt, ip: agreement?.signedIp, s: sg.sub },
   ];
   need(60);
   y -= 6;
@@ -105,11 +106,12 @@ export async function agreementPdf({ document: doc, agreement, locale }) {
       ["Name", b.by || ""],
       ["Title", b.s?.title || ""],
       ["Signed", b.at ? signedStamp(b.at, b.s?.timeZone || agreement?.accountTimeZone, locale) : ""],
+      ...(b.at && b.ip ? [["IP address", b.ip]] : []),
     ];
     for (const [k, v] of rows) {
       need(16);
       page.drawText(k, { x: M, y: y - 9.5, size: 9.5, font: bold, color: soft });
-      page.drawText(safe(reg, v), { x: M + 52, y: y - 9.5, size: 10, font: reg, color: ink });
+      page.drawText(safe(reg, v), { x: M + 66, y: y - 9.5, size: 10, font: reg, color: ink });
       y -= 16;
     }
     y -= 14;

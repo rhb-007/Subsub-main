@@ -42796,8 +42796,8 @@ function AgreementSignatures({ doc, agreement }) {
   // one stamped when they signed; an older signature with none is stated in
   // the account's zone as it is now.
   const blocks = [
-    { key: "hiring", role: T.hiring, company: p.hiring?.name, by: agreement?.countersignedByName, at: agreement?.countersignedAt, s: sg.hiring },
-    { key: "sub", role: T.hired, company: p.sub?.name, by: agreement?.signedByName, at: agreement?.signedAt, s: sg.sub },
+    { key: "hiring", role: T.hiring, company: p.hiring?.name, by: agreement?.countersignedByName, at: agreement?.countersignedAt, ip: agreement?.countersignedIp, s: sg.hiring },
+    { key: "sub", role: T.hired, company: p.sub?.name, by: agreement?.signedByName, at: agreement?.signedAt, ip: agreement?.signedIp, s: sg.sub },
   ];
   return (
     <section className="agr-sigs" data-sigs="1">
@@ -42812,6 +42812,7 @@ function AgreementSignatures({ doc, agreement }) {
               <div><dt>{tt("Name")}</dt><dd data-sig-typed>{b.at ? b.by : ""}</dd></div>
               <div><dt>{tt("Title")}</dt><dd data-sig-title>{b.at ? (b.s?.title || "") : ""}</dd></div>
               <div><dt>{tt("Signed")}</dt><dd data-sig-at>{b.at ? signedStamp(b.at, b.s?.timeZone || agreement?.accountTimeZone, uiLocale()) : ""}</dd></div>
+              {b.at && b.ip && <div><dt>{tt("IP address")}</dt><dd data-sig-ip>{b.ip}</dd></div>}
             </dl>
           </div>
         ))}
@@ -59394,7 +59395,7 @@ iframe.dv-frame{display:block}
 .agr-sig-empty{font-size:12px;color:var(--ink-soft)}
 .agr-sig-meta{font-size:12px;color:var(--ink-soft)}
 .agr-sig-facts{margin:8px 0 0;display:flex;flex-direction:column;gap:5px}
-.agr-sig-facts>div{display:grid;grid-template-columns:52px 1fr;gap:8px;align-items:end}
+.agr-sig-facts>div{display:grid;grid-template-columns:72px 1fr;gap:8px;align-items:end}
 .agr-sig-facts dt{font-size:11.5px;color:var(--ink-soft);font-variant-caps:all-small-caps;letter-spacing:.04em}
 .agr-sig-facts dd{margin:0;min-height:19px;font-size:13px;border-bottom:1px solid var(--line);padding-bottom:2px;overflow-wrap:anywhere}
 @media (max-width:560px){.agr-sig-grid{grid-template-columns:1fr}}

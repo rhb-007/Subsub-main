@@ -1623,6 +1623,7 @@ export default {
   "Nothing to work it out from yet, so pick one.": "Todavía no hay de dónde calcularla, así que elija una.",
   "Work it out from my state": "Calcularla según mi estado",
   "Save time zone": "Guardar zona horaria",
+  "IP address": "Dirección IP",
   "Not signed yet": "Aún sin firmar",
   "Name": "Nombre",
   "Type your name exactly as it appears on your account:": "Escriba su nombre tal como aparece en su cuenta:",

@@ -40,8 +40,11 @@ const uploads = [];
 const agreements = () => [
   { id: "agr_cascade", accountId: "acc_c", companyId: "cmp_sub", source: "subsub_standard", status: "signed",
     waitingOn: "hiring_countersign", inForce: false, accountName: "Cascade Apartment Services",
-    signedAt: "2026-11-01 10:00:00", signedByName: "Pat Lane",
-    document: { title: "SubSub Standard Subcontractor Agreement", sections: [{ id: "parties", heading: "1. Parties", paragraphs: ["Cascade Apartment Services hires Pacific."] }] } },
+    signedAt: "2026-11-01 10:00:00", signedByName: "Pat Lane", signedIp: "203.0.113.7",
+    parties: { hiring: { name: "Cascade Apartment Services" }, sub: { name: "Pacific" } },
+    signers: { sub: { title: "Owner", timeZone: "America/Los_Angeles" } },
+    document: { title: "SubSub Standard Subcontractor Agreement",
+      partyTerms: { hiring: "Contractor", hired: "Subcontractor" }, sections: [{ id: "parties", heading: "1. Parties", paragraphs: ["Cascade Apartment Services hires Pacific."] }] } },
   { id: "agr_ridge", accountId: "acc_r", companyId: "cmp_sub", source: "uploaded",
     status: uploaded ? "signed" : "sent", waitingOn: uploaded ? "hiring_countersign" : "sub_upload",
     inForce: false, accountName: "Ridge Builders", document: null },
@@ -112,6 +115,12 @@ try {
   await page.evaluate(() => document.querySelector("[data-agr-view=agr_cascade]")?.click()); await wait(500);
   const modal = await page.evaluate(() => document.querySelector(".modal")?.innerText || "");
   t.ck("and it opens the document you signed", /1\. Parties/.test(modal) && /Cascade Apartment Services hires Pacific/.test(modal) && /Signed by Pat Lane/.test(modal), modal.slice(0, 300));
+  // THE ADDRESS IT WAS SIGNED FROM sits under the signature, on the side that
+  // signed and not on the side still waiting.
+  const ips = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll(".modal .agr-sig")]
+    .map((b) => [b.dataset.party, b.querySelector("[data-sig-ip]")?.innerText || null])));
+  t.ck("the signer's IP address is under their signature", ips.sub === "203.0.113.7", JSON.stringify(ips));
+  t.ck("and none is drawn for the side that has not signed", ips.hiring === null, JSON.stringify(ips));
   await page.evaluate(() => document.querySelector(".modal-backdrop")?.click()); await wait(400);
   t.ck("one still to be signed is not offered as View", !(await page.evaluate(() => !!document.querySelector("[data-agr-view=agr_ridge]"))));
 
