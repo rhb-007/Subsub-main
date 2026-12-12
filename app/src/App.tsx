@@ -32663,12 +32663,33 @@ function LeadConsentForm({ lead, consent, onSaved, onCancel }) {
 // printed letter, a logged call or a note, then everything said both ways,
 // newest first. Each button is greyed out with the same reason the route
 // would refuse with, before it is pressed.
+// A message somebody started stays when they open another conversation.
+// Text is kept on this device (localStorage, a convenience, so try/catch);
+// photos already uploaded are kept for this page only, because their preview
+// is an object URL that does not survive a reload.
+const composeDraftMem = new Map();
+function draftGet(key) {
+  if (composeDraftMem.has(key)) return composeDraftMem.get(key);
+  try { const v = JSON.parse(localStorage.getItem("ss_draft:" + key) || "null"); if (v) composeDraftMem.set(key, v); return v; } catch { return null; }
+}
+function draftSet(key, value) {
+  if (value) composeDraftMem.set(key, value); else composeDraftMem.delete(key);
+  try {
+    if (value) { const { pending, ...keep } = value; localStorage.setItem("ss_draft:" + key, JSON.stringify(keep)); }
+    else localStorage.removeItem("ss_draft:" + key);
+  } catch { /* storage refused: the in-page copy still holds it */ }
+}
+
 function LeadContact({ lead, accountName = "", onContacted, onConsent, role = "admin", lib = null, startMode = "", variant = "" }) {
   const inbox = variant === "inbox";
   const [d, setD] = useState(null);
   const [loadErr, setLoadErr] = useState(null);
-  const [mode, setMode] = useState("");
-  const [f, setF] = useState({});
+  const draftKey = `lead:${lead.id}`;
+  const [mode, setMode] = useState(() => draftGet(draftKey)?.mode || "");
+  const [f, setF] = useState(() => draftGet(draftKey)?.f || {});
+  // Saved as it is typed, so opening another lead keeps this one's message.
+  // An empty mode (sent or cancelled) clears it.
+  useEffect(() => { draftSet(draftKey, mode ? { mode, f } : null); }, [draftKey, mode, f]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
   const [flash, setFlash] = useState("");
@@ -32699,7 +32720,7 @@ function LeadContact({ lead, accountName = "", onContacted, onConsent, role = "a
     if (!startMode || started.current || !d) return;
     started.current = true;
     const blk = (d.blocks || {})[startMode];
-    if (!blk) start(startMode);
+    if (!blk) { if (mode !== startMode) start(startMode); }
     else setFlash(`${LEAD_CHANNELS[startMode]?.label || "That"} can't be used for ${name}: ${CONTACT_BLOCK_TEXT[blk] || "not allowed"}`);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [d, startMode]);
@@ -48241,8 +48262,14 @@ function ThreadPane({ threadId, me, onChange, onBack, onOpenJob, autoFocus = fal
     } catch (e) { if (!quiet) setErr(messageErrText(e)); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [threadId]);
-  useEffect(() => { setData(null); setErr(""); setText(""); setPending([]); setEditing(null); setSendErr("");
+  // A message started here and left for another conversation comes back.
+  const draftKey = `thread:${threadId}`;
+  useEffect(() => { const dr = draftGet(draftKey); setData(null); setErr(""); setText(dr?.text || ""); setPending(dr?.pending || []); setEditing(null); setSendErr("");
     setProposing(false); setActErr(""); load(); }, [load]);
+  // Written from the handlers, never an effect: an effect would run once with
+  // the new conversation's key and the old conversation's words.
+  const keepDraft = (nextText, nextPending) => draftSet(draftKey, (nextText.trim() || nextPending.length) ? { text: nextText, pending: nextPending } : null);
+  const typeText = (v) => { setText(v); keepDraft(v, pending); };
   // A job made from this conversation, elsewhere on the screen, re-reads it so
   // the line saying so appears without waiting for the next check.
   useEffect(() => { if (ictx?.threadNonce) load(true); }, [ictx?.threadNonce, load]);
@@ -48284,7 +48311,7 @@ function ThreadPane({ threadId, me, onChange, onBack, onOpenJob, autoFocus = fal
         try { const r = await api.uploadMessagePhoto(f); return { key: r.key, type: r.type || f.type, name: f.name, local: URL.createObjectURL(f) }; }
         finally { setUploading((n) => n - 1); }
       });
-      setPending((p) => [...p, ...got]);
+      setPending((p) => { const next = [...p, ...got]; keepDraft(text, next); return next; });
     } catch (e) {
       setSendErr(/not_an_image|415/.test(e?.message || "") ? "That file isn't a photo." : "A photo didn't upload. Try it again.");
     }
@@ -48296,7 +48323,7 @@ function ThreadPane({ threadId, me, onChange, onBack, onOpenJob, autoFocus = fal
       const { message } = await api.sendMessage(threadId, { body: text,
         photos: pending.map(({ key, type, name }) => ({ key, type, name })) });
       pending.forEach((p) => URL.revokeObjectURL(p.local));
-      setText(""); setPending([]);
+      setText(""); setPending([]); draftSet(draftKey, null);
       setData((d) => d ? { ...d, messages: [...d.messages, message] } : d);
       onChange?.();
     } catch (e) { setSendErr(messageErrText(e)); }
@@ -48519,7 +48546,7 @@ function ThreadPane({ threadId, me, onChange, onBack, onOpenJob, autoFocus = fal
               {pending.map((p, i) => (
                 <span key={p.key} className="thr-pend">
                   <img src={p.local} alt={p.name} />
-                  <button aria-label={`Remove ${p.name}`} onClick={() => { URL.revokeObjectURL(p.local); setPending((x) => x.filter((_, j) => j !== i)); }}><X size={12} /></button>
+                  <button aria-label={`Remove ${p.name}`} onClick={() => { URL.revokeObjectURL(p.local); setPending((x) => { const next = x.filter((_, j) => j !== i); keepDraft(text, next); return next; }); }}><X size={12} /></button>
                 </span>
               ))}
             </div>
@@ -48540,7 +48567,7 @@ function ThreadPane({ threadId, me, onChange, onBack, onOpenJob, autoFocus = fal
             <input ref={fileRef} type="file" accept="image/*" multiple hidden
               onChange={(e) => { pick(e.target.files); e.target.value = ""; }} />
             <textarea ref={boxRef} className="thr-box" rows={2} value={text} placeholder="Write a message"
-              onChange={(e) => setText(e.target.value)}
+              onChange={(e) => typeText(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); } }} />
             <button className="btn-solid thr-send" onClick={send}
               disabled={busy || uploading > 0 || (!text.trim() && !pending.length)}>

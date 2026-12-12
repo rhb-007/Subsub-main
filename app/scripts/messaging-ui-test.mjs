@@ -270,6 +270,25 @@ try {
     const rows = await page.evaluate(() => [...document.querySelectorAll(".ib-row")].map((r) => r.innerText.replace(/\s+/g, " ")));
     t.ck("the list carries both conversations", rows.length === 2 && rows.some((r) => /Pacific/.test(r)), JSON.stringify(rows));
 
+    // A MESSAGE STARTED AND LEFT FOR ANOTHER CONVERSATION COMES BACK.
+    await typeInto(page, ".thr-box", "Half a thought about the gutters");
+    await page.evaluate(() => [...document.querySelectorAll(".ib-row")].find((r) => /Pacific/.test(r.innerText))?.click());
+    await wait(800);
+    const other = await page.evaluate(() => ({ who: document.querySelector(".thr-head")?.innerText || "", box: document.querySelector(".thr-box")?.value }));
+    t.ck("the other conversation opens with an empty box", /Pacific/.test(other.who) && other.box === "", JSON.stringify(other));
+    await page.evaluate(() => [...document.querySelectorAll(".ib-row")].find((r) => /Tess/.test(r.innerText))?.click());
+    await wait(800);
+    const back = await page.evaluate(() => document.querySelector(".thr-box")?.value);
+    t.ck("coming back, the half-written message is still there", back === "Half a thought about the gutters", JSON.stringify(back));
+    await clickText(page, ".thr-compose button", /Send/);
+    await wait(700);
+    await page.evaluate(() => [...document.querySelectorAll(".ib-row")].find((r) => /Pacific/.test(r.innerText))?.click());
+    await wait(700);
+    await page.evaluate(() => [...document.querySelectorAll(".ib-row")].find((r) => /Tess/.test(r.innerText))?.click());
+    await wait(700);
+    const afterSend = await page.evaluate(() => document.querySelector(".thr-box")?.value);
+    t.ck("once sent, the draft is gone", afterSend === "", JSON.stringify(afterSend));
+
     // New message: own relationships, then the thread opens.
     await clickText(page, "button", /New message/);
     await wait(700);

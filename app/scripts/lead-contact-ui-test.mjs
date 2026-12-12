@@ -155,6 +155,15 @@ try {
   await wait(150);
   await setVal(page, "[data-email-subject]", "Following up");
   await setVal(page, "[data-email-body]", "Hi Dana,\n\nAny questions?");
+  // Leaving the conversation keeps what was typed.
+  await click(page, '[data-crm-nav="leads"]');
+  await wait(400);
+  await click(page, '[data-crm-nav="inbox"]');
+  await wait(400);
+  await click(page, '[data-inbox-conv="ld_dana"]');
+  await wait(500);
+  const kept = await page.evaluate(() => ({ subject: document.querySelector("[data-email-subject]")?.value, body: document.querySelector("[data-email-body]")?.value }));
+  t.ck("leaving and coming back keeps the half-written email", kept.subject === "Following up" && /Any questions/.test(kept.body || ""), JSON.stringify(kept));
   await click(page, "[data-send-email]");
   await wait(400);
   const em = sentMsgs.find((x) => x.body.channel === "email");

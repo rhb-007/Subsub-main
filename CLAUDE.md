@@ -19984,6 +19984,20 @@ refactor.
   `test:rostergaps` (16); dropping the filter, the card column or the width rule
   each fails its own assertion.
 
+- **A MESSAGE STARTED IN EITHER INBOX IS KEPT WHEN SOMEBODY OPENS ANOTHER
+  CONVERSATION.** Asked for as *"if you navigate away from the message compose
+  and go to another message, but you started composing a message, it should
+  save that composed message instead of deleting it"*. `draftGet` / `draftSet`
+  in `App.tsx` hold one draft per conversation: the text on this device
+  (`ss_draft:<key>`, localStorage in try/catch), and photos already uploaded
+  for this page only, because their preview is an object URL a reload loses.
+  The Workbench Inbox (`ThreadPane`, `thread:<id>`) saves from the typing and
+  photo handlers, never an effect, which would run once with the new
+  conversation's key and the old one's words; sending clears it. The CRM inbox
+  and a lead's Contact tab (`LeadContact`, `lead:<id>`) keep the open form and
+  what is in it; Send or Cancel clears it. `test:messagingui` and
+  `test:leadcontactui`; saving nothing fails one assertion in each.
+
 ## Working here`. A rename inside one function is scoped to that
   function's line range, and the diff is read back afterwards.
 
