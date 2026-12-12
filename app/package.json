@@ -396,6 +396,7 @@
     "lucide-react": "^0.460.0",
     "maplibre-gl": "6.11.2",
     "node-forge": "1.4.0",
+    "pdf-lib": "1.17.1",
     "postal-mime": "3.0.1",
     "qrcode-generator": "^2.0.4",
     "react": "^18.3.1",

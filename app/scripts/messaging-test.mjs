@@ -724,6 +724,34 @@ console.log("\n-- 082: a job made from a conversation --");
     && r6.fromThread.migration === "082_thread_job_links", `${s6} ${JSON.stringify(r6.fromThread)}`);
 }
 
+console.log("\n-- View as: an admin reads the seat's inbox, not their own --");
+{
+  const db = seed(); const env = envOf(db);
+  const [, tt] = await start(env, "admin", { kind: "tenant", partyUserId: "t1" });
+  await say(env, "admin", tt.thread.id, "About your sink");
+  const [, ct] = await start(env, "admin", { kind: "crew", partyCompanyId: "cmp1" });
+  await say(env, "admin", ct.thread.id, "Can you come Tuesday?");
+  const own = (await call(env, "admin", "/threads"))[1].threads.map((x) => x.id);
+  ck("the admin's own inbox has both", own.includes(tt.thread.id) && own.includes(ct.thread.id));
+  const [, as] = await call(env, "admin", "/threads?asUser=sub1");
+  const ids = as.threads.map((x) => x.id);
+  ck("viewing as the contractor seat shows only their conversation", ids.length === 1 && ids[0] === ct.thread.id, JSON.stringify(ids));
+  ck("read from their side", as.threads[0]?.side === "party" && as.threads[0]?.unread === 1, JSON.stringify(as.threads[0]));
+  const [st, one] = await call(env, "admin", `/threads/${ct.thread.id}?asUser=sub1`);
+  ck("opening it is a preview, with nothing to send from", st === 200 && one.preview === true && one.canPost === false, JSON.stringify({ st, p: one.preview, c: one.canPost }));
+  ck("and it marks nothing read for them", !db.prepare(`SELECT 1 FROM message_reads WHERE user_id = 'sub1' AND read_at IS NOT NULL`).get());
+  const [stT] = await call(env, "admin", `/threads/${tt.thread.id}?asUser=sub1`);
+  ck("and their preview cannot open the tenant's conversation", stT === 404, String(stT));
+  const pmView = (await call(env, "pm3", "/threads?asUser=t1"))[1].threads.map((x) => x.id).sort().join();
+  const pmOwn = (await call(env, "pm3", "/threads"))[1].threads.map((x) => x.id).sort().join();
+  ck("a project manager asking gets their own inbox, unchanged", pmView === pmOwn && !pmView.includes(tt.thread.id), `${pmView} / ${pmOwn}`);
+  const far = (await call(env, "admin", "/threads?asUser=farad"))[1].threads.map((x) => x.id);
+  ck("a user on another account is not a seat to preview: the admin's own inbox comes back",
+    far.includes(tt.thread.id) && far.includes(ct.thread.id), JSON.stringify(far));
+  const [ps] = await say(env, "admin", `${ct.thread.id}?asUser=sub1`, "x");
+  ck("a send never goes as the previewed seat", db.prepare(`SELECT author_user_id FROM messages WHERE body = 'x'`).get()?.author_user_id !== "sub1", String(ps));
+}
+
 console.log("\n-- a database without 081 --");
 {
   const db = seed(); db.exec(`DROP TABLE messages; DROP TABLE message_reads; DROP TABLE message_threads;`);

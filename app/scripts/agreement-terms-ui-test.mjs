@@ -449,10 +449,16 @@ try {
 
     await page.type('.agr-panel [data-sign-input="tab"]', "Richard Braun");
     await wait(200);
+    t.ck("with no title, Sign it now stays off",
+      await page.evaluate(() => document.querySelector('.agr-panel [data-sign="tab"] [data-act="hiring-sign"]')?.disabled === true));
+    await page.type('.agr-panel [data-sign-title="tab"]', "Owner");
+    await wait(200);
     await page.evaluate(() => document.querySelector('.agr-panel [data-sign="tab"] [data-act="hiring-sign"]')?.click());
     for (let n = 0; n < 30 && !calls.some((c) => c[0] === "signfirst"); n++) await wait(150);
     t.ck("signing on the tab sends the typed name", calls.find((c) => c[0] === "signfirst")?.[1]?.typedName === "Richard Braun",
       JSON.stringify(calls));
+    t.ck("and the title", calls.find((c) => c[0] === "signfirst")?.[1]?.title === "Owner");
+    t.ck("and the title is remembered on this device for the next one", await page.evaluate(() => localStorage.getItem("ss_sign_title") === "Owner"));
     t.ck("and signing sends nobody an email, so no copy rides on it", !("copyMe" in (calls.find((c) => c[0] === "signfirst")?.[1] || {})));
     await page.evaluate(() => document.querySelector('.agr-panel [data-act="view"]')?.click());
     await wait(500);

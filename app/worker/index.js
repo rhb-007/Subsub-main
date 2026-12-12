@@ -169,6 +169,7 @@ import {
   renderAgreement, canonicalText, kindsFor, agreementDocShape, waitingOn,
   inForce, isLive, canSign,
 } from "../shared/agreement.js";
+import { validTz, tzForState, cleanSignerTitle } from "../shared/signstamp.js";
 import { coverState, coverProblemText, PAY_GATE_KINDS } from "../shared/paygate.js";
 import { problemsIn, checksFrom, findingsFor, allConfirmed,
   FINDING_STATES, CHECK_KINDS } from "../shared/doccheck.js";
@@ -8354,7 +8355,24 @@ const MESSAGE_PHOTO_KIND = "message-photo";
 // subcontractor account's team answers its clients from home, the way client
 // work already does, so it needs to know which company it is.
 async function messageViewer(c) {
-  const auth = c.get("auth");
+  let auth = c.get("auth");
+  // VIEW AS, READ ONLY. An admin previewing a teammate's or a contractor seat's
+  // screens sees THAT seat's inbox, never their own under another name. Only
+  // on a read, only an admin, and only a seat on this same account. Opening a
+  // thread this way marks nothing read for either of them (see the thread
+  // route), and every write still goes as the admin, who the app does not let
+  // send from a preview.
+  const asUser = c.req.method === "GET" ? String(c.req.query("asUser") || "").trim() : "";
+  let preview = false;
+  if (asUser && asUser !== auth.userId && auth.role === "admin") {
+    const m = await c.env.DB.prepare(`SELECT * FROM memberships WHERE user_id = ? AND account_id = ?`)
+      .bind(asUser, auth.accountId).first();
+    if (m) {
+      auth = { userId: asUser, accountId: auth.accountId, role: m.role, companyId: m.company_id || null,
+        propertyIds: await propertyScope(c.env.DB, m), jobIds: await jobScope(c.env.DB, m) };
+      preview = true;
+    }
+  }
   let ownCompanyId = null;
   if (TEAM_ROLES.includes(auth.role)) {
     try {
@@ -8363,7 +8381,7 @@ async function messageViewer(c) {
     } catch (err) { if (!missingSchema(err)) throw err; }
   }
   return { userId: auth.userId, accountId: auth.accountId, role: auth.role, companyId: auth.companyId || null,
-    ownCompanyId, propertyIds: auth.propertyIds || null, jobIds: auth.jobIds || null };
+    ownCompanyId, propertyIds: auth.propertyIds || null, jobIds: auth.jobIds || null, preview };
 }
 
 const threadRowToJs = (r) => ({
@@ -8942,7 +8960,7 @@ app.get("/api/threads/:id", async (c) => {
     // 103. What this person deleted for themselves is not drawn for them.
     const hidden = await hiddenMessageIds(c.env.DB, r.thread.id, r.viewer.userId);
     const messages = (results || []).filter((m) => !hidden.has(m.id)).map(messageRowToJs);
-    await markThreadRead(c.env.DB, r.thread.id, r.viewer.userId, new Date().toISOString());
+    if (!r.viewer.preview) await markThreadRead(c.env.DB, r.thread.id, r.viewer.userId, new Date().toISOString());
     // 082. The job's live state and history for a job thread; the jobs a
     // general thread turned into for the rest. Best effort: a context that
     // cannot be read costs the panel, never the conversation.
@@ -8954,7 +8972,7 @@ app.get("/api/threads/:id", async (c) => {
     return c.json({ thread: { ...r.thread, side: r.side }, messages, context,
       // The running account keeps the history after the other side has gone,
       // and says so rather than offering a box nobody will read.
-      canPost: r.live, partyGone: !r.live });
+      canPost: r.live && !r.viewer.preview, partyGone: !r.live, preview: !!r.viewer.preview });
   } catch (err) {
     const migration = missingSchema(err);
     if (migration) return c.json({ error: "migration_needed", migration }, 503);
@@ -10689,6 +10707,7 @@ export function missingSchema(err) {
   // (063) and `inspection_sends` (056) also do -- so each is named in full
   // rather than by a prefix, and they sit above the older rules for the reason
   // the comment above gives.
+  if (/\bagreement_signers\b|\baccount_settings\b/i.test(m)) return "122_agreement_signers";
   if (/\broster_applications\b/i.test(m)) return "102_roster_applications";
   if (/\baccount_owners\b/i.test(m)) return "100_account_owners";
   if (/\bbusiness_links\b/i.test(m)) return "099_business_links";
@@ -15530,6 +15549,86 @@ async function agreementParties(env, accountId, companyId) {
 
 // The row, as the browser reads it. Never the raw row: `signed_ip` is kept
 // for the record and is nobody's to display.
+// THE ACCOUNT'S TIME ZONE, which every signature on its agreements is stated
+// in. Its own choice first (122's account_settings), then its company's state,
+// then the state most of its buildings are in. Null when none of those says,
+// and the caller decides the fallback rather than this guessing one.
+async function accountTimeZone(env, accountId) {
+  try {
+    const r = await env.DB.prepare(`SELECT time_zone FROM account_settings WHERE account_id = ?`)
+      .bind(accountId).first();
+    if (validTz(r?.time_zone)) return r.time_zone;
+  } catch (err) { if (!missingSchema(err)) throw err; }
+  try {
+    const r = await env.DB.prepare(
+      `SELECT c.state FROM accounts a JOIN companies c ON c.id = a.company_id WHERE a.id = ?`
+    ).bind(accountId).first();
+    const tz = tzForState(r?.state);
+    if (tz) return tz;
+  } catch (err) { if (!missingSchema(err)) throw err; }
+  try {
+    const r = await env.DB.prepare(
+      `SELECT UPPER(TRIM(state)) AS st, COUNT(*) AS n FROM properties
+        WHERE account_id = ? AND state IS NOT NULL AND TRIM(state) <> ''
+        GROUP BY st ORDER BY n DESC, st ASC LIMIT 1`
+    ).bind(accountId).first();
+    return tzForState(r?.st);
+  } catch (err) { if (!missingSchema(err)) throw err; }
+  return null;
+}
+
+// Each signature's title and stamped zone, keyed by agreement then side.
+// A database without 122 has none, and a signature still reads -- with no
+// title, and its time in the account's zone as it is now.
+async function agreementSignerMap(env, ids) {
+  const out = {};
+  const list = [...new Set((ids || []).filter(Boolean))];
+  if (!list.length) return out;
+  try {
+    const { results } = await env.DB.prepare(
+      `SELECT agreement_id, side, title, time_zone FROM agreement_signers
+        WHERE agreement_id IN (${list.map(() => "?").join(",")})`
+    ).bind(...list).all();
+    for (const r of results || []) {
+      (out[r.agreement_id] ||= {})[r.side] = { title: r.title, timeZone: r.time_zone };
+    }
+  } catch (err) { if (!missingSchema(err)) throw err; }
+  return out;
+}
+
+// An agreement as the screens read it, with who signed carrying their title
+// and the zone their time is stated in.
+async function agreementsOut(env, rows, extraFor = () => ({})) {
+  const live = (rows || []).filter(Boolean);
+  const signers = await agreementSignerMap(env, live.map((r) => r.id));
+  const tzs = {};
+  for (const acc of new Set(live.map((r) => r.account_id))) tzs[acc] = await accountTimeZone(env, acc);
+  return live.map((r) => agreementToJs(r, {
+    signers: signers[r.id] || {},
+    accountTimeZone: tzs[r.account_id] || null,
+    ...extraFor(r),
+  }));
+}
+const agreementOut = async (env, row, extra = {}) =>
+  row ? (await agreementsOut(env, [row], () => extra))[0] : null;
+
+// Record a signature's title and zone. Never fails the signature: by now it is
+// on the agreement, and a refused write here costs the title, not the act.
+async function recordSigner(env, agreementId, side, title, timeZone) {
+  try {
+    await env.DB.prepare(
+      `INSERT INTO agreement_signers (agreement_id, side, title, time_zone) VALUES (?, ?, ?, ?)
+       ON CONFLICT(agreement_id, side) DO UPDATE SET title = excluded.title, time_zone = excluded.time_zone`
+    ).bind(agreementId, side, title, timeZone).run();
+    return { recorded: true };
+  } catch (err) {
+    const mig = missingSchema(err);
+    if (mig) return { recorded: false, migration: mig };
+    console.error("[agreement] signer record failed:", err?.message || err);
+    return { recorded: false };
+  }
+}
+
 const agreementToJs = (r, extra = {}) => !r ? null : ({
   id: r.id,
   accountId: r.account_id,
@@ -15739,7 +15838,7 @@ app.get("/api/subs/:companyId/agreement", requireRole("admin", "pm"), async (c) 
     });
     const prev = row ? null : await lastEndedAgreement(c.env, accountId, companyId);
     return c.json({
-      agreement: agreementToJs(row, { document: renderStored(row),
+      agreement: await agreementOut(c.env, row, { document: renderStored(row),
         sends: row ? await agreementSends(c.env, row.id) : [] }),
       previous: agreementToJs(prev),
       preview: renderAgreement({
@@ -15875,12 +15974,50 @@ app.post("/api/subs/:companyId/agreement", requireRole("admin", "pm"), async (c)
 
     return c.json({ ok: true, emailed: sent.emailed, to: sent.to, emailError: sent.error,
       replaced, savedDefault,
-      agreement: agreementToJs(row, { document: renderStored(row),
+      agreement: await agreementOut(c.env, row, { document: renderStored(row),
         sends: await agreementSends(c.env, id) }) });
   } catch (err) {
     if (missingSchema(err)) return c.json(agreementMigration(), 503);
     throw err;
   }
+});
+
+// The account's time zone: what every signature on its agreements is stated
+// in. GET says the zone in force and whether the account chose it; PUT sets it
+// (admin), and an empty value goes back to working it out from the state.
+app.get("/api/account/time-zone", requireRole("admin", "pm"), async (c) => {
+  const { accountId } = c.get("auth");
+  let chosen = null, migration = null;
+  try {
+    const r = await c.env.DB.prepare(`SELECT time_zone FROM account_settings WHERE account_id = ?`)
+      .bind(accountId).first();
+    chosen = validTz(r?.time_zone);
+  } catch (err) { migration = missingSchema(err); if (!migration) throw err; }
+  return c.json({ timeZone: await accountTimeZone(c.env, accountId), chosen, migration });
+});
+app.put("/api/account/time-zone", requireRole("admin"), async (c) => {
+  const { accountId, userId } = c.get("auth");
+  const b = await c.req.json().catch(() => ({}));
+  const raw = String(b.timeZone || "").trim();
+  const tz = raw ? validTz(raw) : null;
+  if (raw && !tz) return c.json({ error: "bad_time_zone" }, 400);
+  try {
+    if (tz) {
+      await c.env.DB.prepare(
+        `INSERT INTO account_settings (account_id, time_zone, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
+         ON CONFLICT(account_id) DO UPDATE SET time_zone = excluded.time_zone, updated_at = CURRENT_TIMESTAMP`
+      ).bind(accountId, tz).run();
+    } else {
+      await c.env.DB.prepare(`UPDATE account_settings SET time_zone = NULL, updated_at = CURRENT_TIMESTAMP WHERE account_id = ?`)
+        .bind(accountId).run();
+    }
+  } catch (err) {
+    const mig = missingSchema(err);
+    if (mig) return c.json({ error: "migration_needed", migration: mig }, 503);
+    throw err;
+  }
+  await logEvent(c.env, accountId, userId, "account.time_zone", accountId, { timeZone: tz });
+  return c.json({ ok: true, timeZone: await accountTimeZone(c.env, accountId), chosen: tz });
 });
 
 // The hiring account's own signature. A form signed by one side is not a
@@ -15907,6 +16044,18 @@ app.post("/api/agreements/:id/countersign", requireRole("admin", "pm"), async (c
     if (!typedNameMatches(body.typedName, me?.name)) {
       return c.json({ error: "name_mismatch", expected: me?.name || null }, 400);
     }
+    // A title is part of the signature: who signed for the company is a person
+    // and their authority to bind it. Refused before anything is written.
+    // Required on SubSub's form, where this IS the signature block. On an
+    // uploaded agreement the signatures are on the paper, so a title is kept
+    // when given and never demanded.
+    const title = cleanSignerTitle(body.title);
+    if (title.error && (row.source === "subsub_standard" || title.error !== "title_required")) {
+      return c.json({ error: title.error }, 400);
+    }
+    // The time is stated in this account's zone, stamped now. A browser's own
+    // zone is the fallback only when the account has none to give.
+    const tz = (await accountTimeZone(c.env, accountId)) || validTz(body.timeZone) || "UTC";
 
     // SIGNING FIRST is the same signature on a row still `sent`: the columns
     // are filled and the status waits for the subcontractor, whose signature
@@ -15924,10 +16073,12 @@ app.post("/api/agreements/:id/countersign", requireRole("admin", "pm"), async (c
       c.req.header("CF-Connecting-IP") || null, id).run();
     if (!res?.meta?.changes) return c.json({ error: "already_answered" }, 409);
 
+    const signer = title.value ? await recordSigner(c.env, id, "hiring", title.value, tz) : { recorded: false };
     await logEvent(c.env, accountId, userId, "agreement_countersigned", id,
-      { companyId: row.company_id, first: row.status === "sent" });
+      { companyId: row.company_id, first: row.status === "sent", title: title.value, timeZone: tz });
     const after = await c.env.DB.prepare(`SELECT * FROM agreements WHERE id = ?`).bind(id).first();
-    return c.json({ ok: true, agreement: agreementToJs(after, { document: renderStored(after) }) });
+    return c.json({ ok: true, signerRecorded: signer.recorded, signerMigration: signer.migration || null,
+      agreement: await agreementOut(c.env, after, { document: renderStored(after) }) });
   } catch (err) {
     if (missingSchema(err)) return c.json(agreementMigration(), 503);
     throw err;
@@ -15960,7 +16111,7 @@ app.post("/api/agreements/:id/resend", requireRole("admin", "pm"), async (c) => 
     await logEvent(c.env, accountId, userId, "agreement_resent", id,
       { companyId: row.company_id, to: sent.to, emailed: true, firstEmail: !priorEmailed });
     return c.json({ ok: true, to: sent.to,
-      agreement: agreementToJs(row, { document: renderStored(row),
+      agreement: await agreementOut(c.env, row, { document: renderStored(row),
         sends: await agreementSends(c.env, id) }) });
   } catch (err) {
     if (missingSchema(err)) return c.json(agreementMigration(), 503);
@@ -16010,7 +16161,7 @@ app.get("/api/my-agreements", async (c) => {
         WHERE a.company_id = ? AND a.status IN ('sent','signed','countersigned')
         ORDER BY a.issued_at DESC`
     ).bind(companyId).all();
-    return c.json((results || []).map((r) => agreementToJs(r, {
+    return c.json(await agreementsOut(c.env, results || [], (r) => ({
       // WHO IS THIS FOR is the whole question when the answer is a different
       // company every row.
       accountName: r.account_name,
@@ -16042,6 +16193,11 @@ app.post("/api/my-agreements/:id/sign", async (c) => {
     if (!typedNameMatches(body.typedName, me?.name)) {
       return c.json({ error: "name_mismatch", expected: me?.name || null }, 400);
     }
+    const title = cleanSignerTitle(body.title);
+    if (title.error) return c.json({ error: title.error }, 400);
+    // The HIRING account's zone, not the signer's: one document states both
+    // signatures one way.
+    const tz = (await accountTimeZone(c.env, row.account_id)) || validTz(body.timeZone) || "UTC";
 
     // THE HASH IS TAKEN HERE, OF WHAT IS ON SCREEN NOW.
     //
@@ -16071,10 +16227,13 @@ app.post("/api/my-agreements/:id/sign", async (c) => {
       c.req.header("CF-Connecting-IP") || null, hash, id).run();
 
     const completed = !!row.countersigned_at;
-    await logEvent(c.env, row.account_id, userId, "agreement_signed", id, { companyId, completed });
+    const signer = await recordSigner(c.env, id, "sub", title.value, tz);
+    await logEvent(c.env, row.account_id, userId, "agreement_signed", id,
+      { companyId, completed, title: title.value, timeZone: tz });
     await notifyDocUploaded(c.env, { companyId, kind: "contract", accountIds: [row.account_id], inForce: completed });
     const after = await c.env.DB.prepare(`SELECT * FROM agreements WHERE id = ?`).bind(id).first();
-    return c.json({ ok: true, agreement: agreementToJs(after, { document: renderStored(after) }) });
+    return c.json({ ok: true, signerRecorded: signer.recorded, signerMigration: signer.migration || null,
+      agreement: await agreementOut(c.env, after, { document: renderStored(after) }) });
   } catch (err) {
     if (missingSchema(err)) return c.json(agreementMigration(), 503);
     throw err;
@@ -22522,7 +22681,7 @@ app.get("/api/passport/:slug/access", requireRole("admin", "pm"), async (c) => {
     let agreement = null;
     try {
       const row = await liveAgreement(c.env, who.acct.id, who.row.company_id);
-      if (row) agreement = agreementToJs(row, { document: renderStored(row) });
+      if (row) agreement = await agreementOut(c.env, row, { document: renderStored(row) });
     } catch (err) { if (!missingSchema(err)) throw err; }
     return c.json({ status: "connected", mayRequest: false, mayConnect: false,
       companyId: who.row.company_id,

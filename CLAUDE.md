@@ -19998,6 +19998,56 @@ refactor.
   what is in it; Send or Cancel clears it. `test:messagingui` and
   `test:leadcontactui`; saving nothing fails one assertion in each.
 
+- **EVERY SIGNATURE ON THE SUBSUB AGREEMENT CARRIES A TYPED NAME, A TITLE AND
+  THE EXACT MINUTE IN THE HIRING ACCOUNT'S TIME ZONE, AND A FULLY EXECUTED ONE
+  DOWNLOADS AS A PDF.** Asked for as *"exact day, year, hour and minute am/pm
+  and timezone (of account); title; typed name below signature"* and *"a way to
+  download agreement as a pdf when fully executed by both parties"*. Migration
+  122 (`agreement_signers`, `account_settings`), `app/shared/signstamp.js`,
+  `app/src/lib/agreementpdf.js`.
+  - **A title is required on SubSub's form** (`title_required`,
+    `title_too_long` past 80), on both sides, refused before anything is
+    written. An uploaded agreement takes one if given and never demands it,
+    because the signatures are on the paper. The box remembers the last title on
+    the device (`ss_sign_title`).
+  - **The zone is the HIRING account's, for both signatures, stamped at signing
+    and never read live** (`agreement_signers.time_zone`), so changing the
+    account's zone later moves nothing already signed. It is the account's own
+    choice (Account -> Company -> Time zone, admin; `PUT /api/account/time-zone`),
+    else its company's state, else the state most of its buildings are in
+    (`STATE_TZ`; a state spanning two zones takes the larger part), else the
+    signer's browser, else UTC. `signedStamp` reads D1's bare timestamp as UTC and
+    writes *December 12, 2026 at 3:45 PM PST*, with PDT in summer.
+  - **The signature block** draws the signature, then Name, Title and Signed
+    lines under it. An older signature with no stamp is stated in the account's
+    zone as it is now (`accountTimeZone` on the reply), with no title.
+    `agreementsOut` adds both to every agreement reply, so no screen reads one
+    without them.
+  - **Download PDF** appears on the Agreement tab and on the subcontractor's own
+    list once the agreement is in force. pdf-lib 1.17.1 (pinned exactly, loaded
+    only when a PDF is built) draws the rendered document, the signature block and
+    a footer with the page count and the SHA-256 fingerprint. **It is built on
+    mount, not on the press**, so the button is a real link and iOS does not
+    block it. Characters the standard fonts lack become "?" rather than failing.
+  - **Without 122** signing still works; the reply says the title was not kept
+    (`signerMigration`) and the time-zone setting names the file.
+  `test:agreement` (204), `test:agrterms` (70), `test:portalagr` (13); dropping
+  the account zone and dropping the title check each fail their own assertions.
+
+- **VIEW AS A SEAT READS THAT SEAT'S INBOX, READ ONLY.** Reported as viewing a
+  subcontractor's seat and finding the admin's own inbox. Under View as every
+  request is still the admin's, so `/api/threads` answered for the admin.
+  `messageViewer` now takes `?asUser=<id>` on a GET from an **admin**, for a seat
+  on the **same account**, and reads as that seat (role, company, building and
+  job scope). Anybody else, or a user on another account, gets their own inbox
+  unchanged. **Nothing is marked read** for the previewed person, the thread
+  says `preview` with `canPost: false`, and the screen hides New message, the
+  composer, Edit, Delete and the time answers, with one line saying it is their
+  inbox. A POST ignores the parameter, so nothing is ever sent as them.
+  `api.setMessageViewAs` is set during render from the View as state, so the
+  inbox's first fetch already carries it. `test:messaging` (191); marking read in
+  a preview fails one assertion.
+
 ## Working here`. A rename inside one function is scoped to that
   function's line range, and the diff is read back afterwards.
 

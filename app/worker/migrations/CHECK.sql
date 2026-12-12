@@ -404,7 +404,10 @@ WITH spec(j) AS (SELECT
   -- 121. Contact channels: call, text, Messenger and WhatsApp, and their hours.
   (',["m121_contact_channels","col","contact_channels",["account_id","settings","text_number","whatsapp_number","messenger_page_id","messenger_token_enc","text_hook_at","text_hook_error","updated_by","updated_at"]]' ||
   ',["m121_lead_handles","col","lead_handles",["account_id","channel","handle","lead_id","created_at"]]' ||
-  ',["m121_channel_inbound","col","channel_inbound",["provider_id","account_id","lead_message_id","received_at"]]'))) ||
+  ',["m121_channel_inbound","col","channel_inbound",["provider_id","account_id","lead_message_id","received_at"]]' ||
+  -- 122. A signer's title and the time zone a signature is stated in.
+  ',["m122_agreement_signers","col","agreement_signers",["agreement_id","side","title","time_zone","created_at"]]' ||
+  ',["m122_account_settings","col","account_settings",["account_id","time_zone","updated_at"]]'))) ||
   ']'),
 want(name, kind, on_, cols) AS (
   SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'),

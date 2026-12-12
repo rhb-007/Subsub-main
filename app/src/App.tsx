@@ -117,6 +117,7 @@ import { DRAFT_LONG_EDGE, DRAFT_QUALITY, DRAFT_REFUSALS, MAX_CAPTION,
 import { SUMMARY_REFUSALS, countComments, whyNotSummary } from "../shared/inspectsummary.js";
 import { AUTO_TRIES, isTurnaroundKind } from "../shared/autopick.js";
 import { agreementStateText, renderAgreement, canSign as canSignAgreement, signRefusalText } from "../shared/agreement.js";
+import { signedStamp, MAX_SIGNER_TITLE } from "../shared/signstamp.js";
 import { typedNameMatches, typedNameHint } from "../shared/typedname.js";
 import { ENGAGED_AS, engagedAs, isHandyman, engagedSeatLabel, jobHiresWord,
   mayEngageHandyman, mayCover, tradesAllowed, requiredDocsFor, needsLicense,
@@ -2366,6 +2367,12 @@ export default function SubSub() {
   // as the person really signed in -- and cleared on any account switch.
   const [viewAsFrom, setViewAsFrom] = useState(null);
   const [currentAccountId, setCurrentAccountId] = useState("a1");
+  // The inbox is the one place View as reads the viewed seat's own data from
+  // the server rather than reusing the admin's: their conversations, read only.
+  // Set during render so the inbox's first fetch already carries it.
+  const viewAsUserId = viewAsFrom && viewAsFrom.accountId === currentAccountId && viewAsFrom.userId !== currentUserId
+    ? currentUserId : null;
+  api.setMessageViewAs(viewAsUserId);
   // Which account the roster in state was last loaded for. Until it matches
   // the current one, "this contractor login isn't linked to a record" is a
   // guess about data that has not arrived -- it flashed on every sign-in to a
@@ -4391,7 +4398,7 @@ export default function SubSub() {
     document.addEventListener("visibilitychange", back);
     window.addEventListener("focus", back);
     return () => { clearInterval(t); document.removeEventListener("visibilitychange", back); window.removeEventListener("focus", back); };
-  }, [loggedIn, currentAccountId, refreshInbox]);
+  }, [loggedIn, currentAccountId, refreshInbox, viewAsUserId]);
   const openInbox = (threadId = null) => { setInboxOpen(threadId ? { id: threadId, n: Date.now() } : null); setTab("inbox"); };
   // The new-message email links here: ?open=inbox, with the thread when there
   // is one. Held until somebody is signed in, like the other email links.
@@ -26471,6 +26478,8 @@ function AccountView({ crmOn = true, me, users, subs, jobs, brand, plan, role, c
         </div>
       )}
 
+      {pane === "company" && canManage && <AccountTimeZonePanel />}
+
       {pane === "company" && canManage && (
         <TradesPanel trades={accountTrades} onSave={onSetAccountTrades} />
       )}
@@ -42682,15 +42691,113 @@ function CopyMe({ className = "" }) {
 // party, with who signed and when, or an empty line still to be signed. It is
 // not part of the hashed text (canonicalText reads the sections only), so it
 // can say what has happened since issue without changing what was signed.
+// DOWNLOAD AS PDF, once both parties have signed. Built on mount rather than
+// on the press: a press that awaits a build has lost its gesture by the time it
+// opens anything, which iOS Safari blocks, and this product is run from an
+// iPad. With the file in hand first the button is an ordinary link.
+// target=_blank as well as download, because iOS ignores download on a blob.
+function AgreementPdfLink({ agreement, className = "btn-ghost sm" }) {
+  const ready = !!(agreement?.inForce && agreement?.document && !agreement.document.unavailable);
+  const [url, setUrl] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const sig = ready ? `${agreement.id}:${agreement.signedAt}:${agreement.countersignedAt}` : "";
+  useEffect(() => {
+    if (!ready) return undefined;
+    let live = true, made = null;
+    setFailed(false);
+    import("./lib/agreementpdf.js")
+      .then((m) => m.agreementPdf({ document: agreement.document, agreement, locale: uiLocale() }))
+      .then((bytes) => {
+        if (!live) return;
+        made = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+        setUrl(made);
+      })
+      .catch((e) => { console.error("[agreement] pdf failed:", e); if (live) setFailed(true); });
+    return () => { live = false; if (made) URL.revokeObjectURL(made); setUrl(null); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sig]);
+  if (!ready) return null;
+  if (failed) return <span className="cx-sub">{tt("The PDF couldn't be made. Reload and try again.")}</span>;
+  const who = String(agreement.parties?.sub?.name || "signed").replace(/[^\w-]+/g, "-").replace(/^-+|-+$/g, "");
+  if (!url) return <button className={className} type="button" disabled data-agr-pdf="building"><Download size={13} /> {tt("Preparing PDF…")}</button>;
+  return (
+    <a className={className} href={url} download={`SubSub-agreement-${who || "signed"}.pdf`}
+      target="_blank" rel="noopener noreferrer" data-agr-pdf="ready">
+      <Download size={13} /> {tt("Download PDF")}
+    </a>
+  );
+}
+
+// The account's time zone: every signature on its agreements is stated in it,
+// to the minute. Worked out from the state when nobody has chosen, which the
+// panel says, so an account on the far side of a state line knows to pick.
+function AccountTimeZonePanel() {
+  const [d, setD] = useState(null);
+  const [pick, setPick] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    let live = true;
+    api.accountTimeZone().then((r) => { if (live) { setD(r); setPick(r?.chosen || ""); } })
+      .catch(() => { if (live) setD({ error: true }); });
+    return () => { live = false; };
+  }, []);
+  if (!d) return null;
+  const label = (id) => tt(US_TIMEZONES.find((z) => z.id === id)?.label || id || "");
+  const save = async () => {
+    setBusy(true); setErr(""); setNote("");
+    try {
+      const r = await api.setAccountTimeZone(pick || null);
+      setD((x) => ({ ...x, timeZone: r.timeZone, chosen: r.chosen }));
+      setNote(tt("Saved. New signatures are stated in {zone} time.", { zone: label(r.timeZone) || "UTC" }));
+    } catch (e) {
+      setErr(e?.body?.migration ? tt("SubSub needs a database update ({m}) before this saves.", { m: e.body.migration })
+        : tt("That didn't save. Try again in a moment."));
+    }
+    setBusy(false);
+  };
+  return (
+    <div className="portal-panel settings-panel" data-tz-panel>
+      <h4>{tt("Time zone")}</h4>
+      <p className="panel-note">
+        {tt("Signatures on your agreements are dated to the minute in this time zone, for you and the subcontractor alike.")}{" "}
+        {d.chosen ? "" : d.timeZone
+          ? tt("Worked out from your state: {zone}. Pick one if that's wrong.", { zone: label(d.timeZone) })
+          : tt("Nothing to work it out from yet, so pick one.")}
+      </p>
+      <label className="fld">
+        <span>{tt("Time zone")}</span>
+        <select value={pick} onChange={(e) => setPick(e.target.value)} data-tz-select>
+          <option value="">{tt("Work it out from my state")}</option>
+          {US_TIMEZONES.map((z) => <option key={z.id} value={z.id}>{tt(z.label)}</option>)}
+        </select>
+      </label>
+      {err && <div className="form-err">{err}</div>}
+      {note && <p className="cov-hint">{note}</p>}
+      <div className="panel-actions">
+        <button className="btn-solid sm" type="button" disabled={busy || pick === (d.chosen || "")} onClick={save} data-tz-save>
+          {busy ? tt("Saving…") : tt("Save time zone")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function AgreementSignatures({ doc, agreement }) {
   // Agreements only: a lien waiver goes through AgreementDoc too and carries
   // no party terms, and its signature is recorded on its own panel.
   if (!doc.partyTerms) return null;
   const T = doc.partyTerms;
   const p = agreement?.parties || {};
+  const sg = agreement?.signers || {};
+  // Each signature: the signature itself on the line, then the TYPED name, the
+  // title and the exact minute with its time zone under it. The zone is the
+  // one stamped when they signed; an older signature with none is stated in
+  // the account's zone as it is now.
   const blocks = [
-    { key: "hiring", role: T.hiring, company: p.hiring?.name, by: agreement?.countersignedByName, at: agreement?.countersignedAt },
-    { key: "sub", role: T.hired, company: p.sub?.name, by: agreement?.signedByName, at: agreement?.signedAt },
+    { key: "hiring", role: T.hiring, company: p.hiring?.name, by: agreement?.countersignedByName, at: agreement?.countersignedAt, s: sg.hiring },
+    { key: "sub", role: T.hired, company: p.sub?.name, by: agreement?.signedByName, at: agreement?.signedAt, s: sg.sub },
   ];
   return (
     <section className="agr-sigs" data-sigs="1">
@@ -42700,8 +42807,12 @@ function AgreementSignatures({ doc, agreement }) {
           <div key={b.key} className={`agr-sig${b.at ? " is-signed" : ""}`} data-party={b.key}>
             <span className="agr-sig-role">{b.role}</span>
             <b className="agr-sig-co">{b.company || "\u00a0"}</b>
-            <div className="agr-sig-line">{b.at ? <span className="agr-sig-name">{b.by}</span> : <span className="agr-sig-empty">Not signed yet</span>}</div>
-            <span className="agr-sig-meta">{b.at ? `Signed ${stampDay(b.at)}` : "Signature and date"}</span>
+            <div className="agr-sig-line">{b.at ? <span className="agr-sig-name">{b.by}</span> : <span className="agr-sig-empty">{tt("Not signed yet")}</span>}</div>
+            <dl className="agr-sig-facts">
+              <div><dt>{tt("Name")}</dt><dd data-sig-typed>{b.at ? b.by : ""}</dd></div>
+              <div><dt>{tt("Title")}</dt><dd data-sig-title>{b.at ? (b.s?.title || "") : ""}</dd></div>
+              <div><dt>{tt("Signed")}</dt><dd data-sig-at>{b.at ? signedStamp(b.at, b.s?.timeZone || agreement?.accountTimeZone, uiLocale()) : ""}</dd></div>
+            </dl>
           </div>
         ))}
       </div>
@@ -42739,29 +42850,51 @@ function AgreementDoc({ document: doc, agreement = null }) {
   );
 }
 
+// The signer's title, remembered on this device: whoever signs for a company
+// signs as the same person every time, and retyping "Owner" on each agreement
+// is a box that gets left blank.
+const SIGN_TITLE_KEY = "ss_sign_title";
+const savedSignTitle = () => { try { return localStorage.getItem(SIGN_TITLE_KEY) || ""; } catch { return ""; } };
+const keepSignTitle = (t) => { try { localStorage.setItem(SIGN_TITLE_KEY, String(t || "").trim()); } catch {} };
+const titleOk = (t) => { const v = String(t || "").trim(); return v.length > 0 && v.length <= MAX_SIGNER_TITLE; };
+const signErrText = (code, expected, myName) =>
+  code === "name_mismatch" ? `${tt("Type your name exactly as it appears on your account:")} ${expected || myName}`
+  : code === "title_required" ? tt("Add your title, such as Owner or Project manager.")
+  : code === "title_too_long" ? tt("That title is too long. Keep it under 80 characters.")
+  : null;
+function SignTitleField({ value, onChange, testId }) {
+  return (
+    <label>
+      {tt("Your title")}
+      <input value={value} onChange={(e) => onChange(e.target.value)} data-sign-title={testId}
+        maxLength={MAX_SIGNER_TITLE} placeholder={tt("Owner, President, Project manager")} autoComplete="organization-title" />
+    </label>
+  );
+}
+
 // Signing it. A typed name, matched against the signer's own, because that is
 // what makes it their act rather than a name in a box.
 function SignAgreement({ agreement, myName, onClose, onDone }) {
   const [typed, setTyped] = useState("");
+  const [title, setTitle] = useState(savedSignTitle);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [declining, setDeclining] = useState(false);
   const [note, setNote] = useState("");
-  const matches = typedNameMatches(typed, myName);
+  const matches = typedNameMatches(typed, myName) && titleOk(title);
 
   const go = async (decline) => {
     setBusy(true); setErr("");
     try {
       if (decline) await api.declineAgreement(agreement.id, note);
-      else await api.signAgreement(agreement.id, typed);
+      else { await api.signAgreement(agreement.id, typed, title.trim()); keepSignTitle(title); }
       onDone?.();
       onClose?.();
     } catch (e) {
       console.error("[agreement] sign failed:", e);
-      setErr(e?.body?.error === "name_mismatch"
-        ? `Type your name exactly as it appears on your account: ${e.body.expected || myName}`
-        : e?.body?.error === "already_answered" ? "That one has already been answered."
-        : "That didn't go through. Try again in a moment.");
+      setErr(signErrText(e?.body?.error, e?.body?.expected, myName)
+        || (e?.body?.error === "already_answered" ? "That one has already been answered." : null)
+        || "That didn't go through. Try again in a moment.");
       setBusy(false);
     }
   };
@@ -42784,9 +42917,10 @@ function SignAgreement({ agreement, myName, onClose, onDone }) {
             </label>
             {/* A disabled control with no reason beside it is
                 indistinguishable from a broken one. */}
-            {!matches && typed.trim() !== "" && (
+            {!typedNameMatches(typed, myName) && typed.trim() !== "" && (
               <span className="cx-sub">{tt("That does not match")}{" "}{myName}{tt(", the name on your account.")}</span>
             )}
+            <SignTitleField value={title} onChange={setTitle} testId="sub" />
           </div>
           {err && <div className="form-err">{err}</div>}
           <div className="form-actions">
@@ -42887,6 +43021,7 @@ function AgreementPanel({ sub, canManage, myName, onChanged, onViewFile, onUploa
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState(false);
   const [typed, setTyped] = useState("");
+  const [signTitle, setSignTitle] = useState(savedSignTitle);
   const [terms, setTerms] = useState(null);
   const [party, setParty] = useState({});
   const [saveDefault, setSaveDefault] = useState(false);
@@ -42954,14 +43089,15 @@ function AgreementPanel({ sub, canManage, myName, onChanged, onViewFile, onUploa
         {!typedNameMatches(typed, myName) && typed.trim() !== "" && (
           <span className="cx-sub">That does not match {myName}, the name on your account.</span>
         )}
+        <SignTitleField value={signTitle} onChange={setSignTitle} testId={inModal ? "modal" : "tab"} />
       </div>
       <div className={inModal ? "form-actions" : "agr-actions"}>
         {!inModal && <button className="btn-ghost sm" type="button" onClick={() => setPreview(true)}><Eye size={13} /> Read it first</button>}
         <button className={`btn-solid${inModal ? "" : " sm"}`} type="button" data-act="hiring-sign"
-          disabled={busy || !typedNameMatches(typed, myName)}
+          disabled={busy || !typedNameMatches(typed, myName) || !titleOk(signTitle)}
           onClick={async () => {
-            const ok = await act(() => api.countersignAgreement(agLive.id, typed), "countersign");
-            if (ok) { setTyped(""); setPreview(false); }
+            const ok = await act(() => api.countersignAgreement(agLive.id, typed, signTitle.trim()), "countersign");
+            if (ok) { keepSignTitle(signTitle); setTyped(""); setPreview(false); }
           }}>
           {busy ? "Signing…" : signWord}
         </button>
@@ -43010,15 +43146,13 @@ function AgreementPanel({ sub, canManage, myName, onChanged, onViewFile, onUploa
     catch (e) {
       console.error(`[agreement] ${label} failed:`, e);
       const code = e?.body?.error;
-      setErr(code === "name_mismatch"
-        ? `Type your name exactly as it appears on your account: ${e.body.expected || myName}`
-        : code === "already_issued" ? "There is already an agreement with them."
+      setErr(signErrText(code, e?.body?.expected, myName) || (code === "already_issued" ? "There is already an agreement with them."
         : code === "already_signed_by_you" || code === "already_answered" || code === "waiting_on_sub" ? signRefusalText(code)
         : code === "no_email_on_file" ? `${sub.company} has no email on file. Add one on Edit, then resend.`
         : code === "rate_limited" ? "It was resent a few times this hour already. Try again later."
         : code === "not_waiting_on_them" ? "They have already answered it, so there is nothing to remind them about."
         : code === "send_failed" ? "The email didn't go. Try again in a moment."
-        : "That didn't work. Try again in a moment.");
+        : "That didn't work. Try again in a moment."));
     }
     setBusy(false);
   };
@@ -43249,6 +43383,7 @@ function AgreementPanel({ sub, canManage, myName, onChanged, onViewFile, onUploa
               <Eye size={13} /> View agreement
             </button>
           )}
+          <AgreementPdfLink agreement={ag} />
           {/* Their own paper has no SubSub document to draw. Once they have
               uploaded the signed copy it opens like any other document. */}
           {ag.source === "uploaded" && sub.docFiles?.contract && onViewFile && (
@@ -43683,6 +43818,7 @@ function MyAgreements({ myName, onUploadSigned = null, focus = null }) {
             {r.waitingOn !== "sub_sign" && r.waitingOn !== "sub_upload" && r.document && (
               <button className="btn-ghost sm" type="button" data-agr-view={r.id} onClick={() => setOpen(r)}>{tt("View agreement")}</button>
             )}
+            <AgreementPdfLink agreement={r} />
           </li>
         ))}
       </ul>
@@ -48352,9 +48488,9 @@ function ThreadPane({ threadId, me, onChange, onBack, onOpenJob, autoFocus = fal
   const jv = cx?.visit || null;
   const passed = jv ? visitPassed(jv) : false;
   const closed = !!cx?.job?.closed;
-  const canAnswer = !!jv && jv.status === "proposed" && !passed && !!cx?.viewerParty && !data?.partyGone
+  const canAnswer = !!jv && jv.status === "proposed" && !passed && !!cx?.viewerParty && !data?.partyGone && !data?.preview
     && visitMayConfirm(jv, jv.parties || [], cx.viewerParty);
-  const canPropose = !!cx?.canPropose && !data?.partyGone;
+  const canPropose = !!cx?.canPropose && !data?.partyGone && !data?.preview;
   const runAct = async (label, fn) => {
     setActBusy(label); setActErr("");
     try { await fn(); await load(true); ictx?.onScheduleChanged?.(); }
@@ -48370,7 +48506,7 @@ function ThreadPane({ threadId, me, onChange, onBack, onOpenJob, autoFocus = fal
   const linkedAt = (cx?.events || []).filter((e) => e.kind === "job_linked").map((e) => e.at).sort().pop() || null;
   const general = data?.thread && !data.thread.jobId;
   const canMakeJob = general && data.thread.side === "home" && ["tenant", "owner"].includes(data.thread.kind)
-    && !!ictx?.startJobFromThread && !data.partyGone;
+    && !!ictx?.startJobFromThread && !data.partyGone && !data.preview;
   const canReport = general && data.thread.side === "party" && data.thread.kind === "tenant" && !!ictx?.reportFromThread;
   const seed = data ? jobSeedFrom(data.messages, data.thread.side, linkedAt) : null;
   const timeNudge = cx?.job && canPropose && !closed && looksLikeTime(text);
@@ -48455,8 +48591,8 @@ function ThreadPane({ threadId, me, onChange, onBack, onOpenJob, autoFocus = fal
           const m = it.m;
           const mine = m.authorSide === side;
           const own = m.authorUserId === me?.id;
-          const canEdit = own && !!m.body && !data.partyGone;
-          const delKind = own ? "everyone" : (!mine ? "me" : null);
+          const canEdit = own && !!m.body && !data.partyGone && !data.preview;
+          const delKind = data.preview ? null : own ? "everyone" : (!mine ? "me" : null);
           return (
             <div key={m.id} className={`msg ${mine ? "msg-mine" : "msg-theirs"}`} data-msg={m.id}>
               <div className="msg-meta">{own ? "You" : (m.authorName || (mine ? "Your team" : otherName))} · {msgTime(m.createdAt)}
@@ -48507,7 +48643,9 @@ function ThreadPane({ threadId, me, onChange, onBack, onOpenJob, autoFocus = fal
           explain={messageErrText}
           onConfirm={() => removeMessage(deleting.m)} onCancel={() => setDeleting(null)} />
       )}
-      {data.partyGone ? (
+      {data.preview ? (
+        <p className="thr-gone" data-thr-preview><Eye size={15} /> {tt("You're viewing their inbox. Nothing is marked read, and you can't send from here.")}</p>
+      ) : data.partyGone ? (
         <p className="thr-gone"><Info size={15} /> {t.partyName || "They"} {t.kind === "crew" ? "are no longer on your roster" : "are no longer connected to this account"}, so nothing more can be sent. What was said stays here.</p>
       ) : (
         <div className="thr-compose">
@@ -48725,7 +48863,7 @@ function InboxView({ inbox, me, openId, onRefresh, onOpenJob }) {
   return (
     <main className={`ss-main inbox-main ${sel ? "has-sel" : ""}`}>
       <PageHead title="Inbox" sub="Your conversations with the people you already work with.">
-        <button className="btn-solid" onClick={() => setPicking(true)}><Pencil size={15} /> New message</button>
+        {!api.messageViewAsId() && <button className="btn-solid" onClick={() => setPicking(true)}><Pencil size={15} /> New message</button>}
       </PageHead>
       {inbox?.migration && (
         <p className="err-note">Messages are not switched on yet: migration {inbox.migration} has to be pasted first.</p>
@@ -59255,6 +59393,11 @@ iframe.dv-frame{display:block}
 .agr-sig-name{font-family:"Brush Script MT","Segoe Script","Snell Roundhand",cursive;font-size:22px;line-height:1.1}
 .agr-sig-empty{font-size:12px;color:var(--ink-soft)}
 .agr-sig-meta{font-size:12px;color:var(--ink-soft)}
+.agr-sig-facts{margin:8px 0 0;display:flex;flex-direction:column;gap:5px}
+.agr-sig-facts>div{display:grid;grid-template-columns:52px 1fr;gap:8px;align-items:end}
+.agr-sig-facts dt{font-size:11.5px;color:var(--ink-soft);font-variant-caps:all-small-caps;letter-spacing:.04em}
+.agr-sig-facts dd{margin:0;min-height:19px;font-size:13px;border-bottom:1px solid var(--line);padding-bottom:2px;overflow-wrap:anywhere}
+@media (max-width:560px){.agr-sig-grid{grid-template-columns:1fr}}
 .agr-sig.is-signed .agr-sig-meta{color:var(--brand)}
 .copy-me{display:flex;align-items:center;gap:8px;margin:10px 0;font-size:13px;color:var(--ink-soft);cursor:pointer}
 .copy-me input{width:18px;height:18px;flex:none;margin:0}

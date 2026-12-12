@@ -14,6 +14,10 @@
 import { shrinkPhoto } from "./photoshrink.js";
 import { supabase, supabaseEnabled } from "./supabaseClient";
 
+let messageViewAs = null;
+const viewAsQ = () => (messageViewAs ? `?asUser=${encodeURIComponent(messageViewAs)}` : "");
+const browserTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || null; } catch { return null; } };
+
 // Where the API lives.
 //
 // Locally this stays relative and Vite proxies /api to the worker (see
@@ -285,16 +289,20 @@ export const api = {
   subAgreement: (companyId) => request(`/subs/${companyId}/agreement`),
   issueAgreement: (companyId, body = {}) =>
     request(`/subs/${companyId}/agreement`, { method: "POST", body: JSON.stringify(body) }),
-  countersignAgreement: (id, typedName) =>
-    request(`/agreements/${id}/countersign`, { method: "POST", body: JSON.stringify({ typedName }) }),
+  // The browser's own zone rides along only as a fallback: the server states
+  // every signature in the hiring account's zone when it has one.
+  countersignAgreement: (id, typedName, title) =>
+    request(`/agreements/${id}/countersign`, { method: "POST", body: JSON.stringify({ typedName, title, timeZone: browserTz() }) }),
+  accountTimeZone: () => request("/account/time-zone"),
+  setAccountTimeZone: (timeZone) => request("/account/time-zone", { method: "PUT", body: JSON.stringify({ timeZone }) }),
   voidAgreement: (id) => request(`/agreements/${id}/void`, { method: "POST" }),
   resendAgreement: (id) => request(`/agreements/${id}/resend`, { method: "POST" }),
   // The subcontractor's own, across every client -- the /api/my-work shape,
   // for the same reason: one waiting to be signed on one roster of twenty-five
   // is not something anybody finds by switching account twenty-five times.
   myAgreements: () => request("/my-agreements"),
-  signAgreement: (id, typedName) =>
-    request(`/my-agreements/${id}/sign`, { method: "POST", body: JSON.stringify({ typedName }) }),
+  signAgreement: (id, typedName, title) =>
+    request(`/my-agreements/${id}/sign`, { method: "POST", body: JSON.stringify({ typedName, title, timeZone: browserTz() }) }),
   declineAgreement: (id, note) =>
     request(`/my-agreements/${id}/decline`, { method: "POST", body: JSON.stringify({ note }) }),
   // The document itself. Same shape as reportPhotoBlob and for the same
@@ -383,16 +391,20 @@ export const api = {
   // 081. Messages. The server decides which side the caller is on and which
   // relationships they may start a thread with; nothing here names anybody
   // the caller does not already work with.
-  listThreads: () => request("/threads"),
-  messageContacts: () => request("/message-contacts"),
+  // VIEW AS: an admin previewing a seat reads THAT seat's inbox. Set by the
+  // app while the preview is on; only the reads carry it.
+  setMessageViewAs: (userId) => { messageViewAs = userId || null; },
+  messageViewAsId: () => messageViewAs,
+  listThreads: () => request(`/threads${viewAsQ()}`),
+  messageContacts: () => request(`/message-contacts${viewAsQ()}`),
   startThread: (body) => request("/threads", { method: "POST", body: JSON.stringify(body) }),
-  getThread: (id) => request(`/threads/${id}`),
+  getThread: (id) => request(`/threads/${id}${viewAsQ()}`),
   sendMessage: (id, body) => request(`/threads/${id}/messages`, { method: "POST", body: JSON.stringify(body) }),
   editMessage: (id, body) => request(`/messages/${id}`, { method: "PATCH", body: JSON.stringify({ body }) }),
   deleteMessage: (id) => request(`/messages/${id}`, { method: "DELETE" }),
   uploadMessagePhoto: async (file) => uploadFile("message-photo", await shrinkPhoto(file)),
   messagePhotoBlob: async (threadId, messageId, index) => {
-    const res = await fetch(`${API_BASE}/threads/${threadId}/photos/${messageId}/${index}`, { headers: await authHeaders() });
+    const res = await fetch(`${API_BASE}/threads/${threadId}/photos/${messageId}/${index}${viewAsQ()}`, { headers: await authHeaders() });
     if (!res.ok) throw new Error(`photo_${res.status}`);
     return URL.createObjectURL(await res.blob());
   },

@@ -33,6 +33,7 @@ const SUB = () => ({
   available: true, unavailableDays: [], docReview: {}, coverage: {}, autoSchedule: false,
 });
 let signed = null;
+let signedTitle = null;
 const agreements = () => [{
   id: "agr_out", accountId: "acc_out", companyId: "cmp_ab", source: "subsub_standard",
   status: signed ? "signed" : "sent", waitingOn: signed ? "hiring_countersign" : "sub_sign", inForce: false,
@@ -48,7 +49,7 @@ const api = serveApi({ port: API, routes: (path, method, body) => {
   if (path === "/api/account") return [200, GC()];
   if (path === "/api/subs") return [200, [SUB()]];
   if (path === "/api/my-agreements") return [200, agreements()];
-  if (path === "/api/my-agreements/agr_out/sign" && method === "POST") { signed = body?.typedName; return [200, { ok: true }]; }
+  if (path === "/api/my-agreements/agr_out/sign" && method === "POST") { signed = body?.typedName; signedTitle = body?.title; return [200, { ok: true }]; }
   if (path === "/api/account-users") return [200, [
     { id: "u_alex", name: "Alex Burd", email: "alex@burd.test", phone: null, role: "contractor", subId: "cmp_ab",
       propertyIds: [], unit: null, hasLogin: true, inviteSentAt: null, hasAvatar: false }]];
@@ -98,11 +99,22 @@ try {
   }));
   t.ck("the agreement opens, with both signature blocks", modal.doc && modal.sigs === 2, JSON.stringify(modal));
   t.ck("and a box to sign it", modal.input === true);
+  // Each signature block carries a Name, a Title and a Signed line under the
+  // signature itself.
+  t.ck("each signature block has a name, title and date line",
+    await v.page.evaluate(() => [...document.querySelectorAll(".modal .agr-sig")].every((b) =>
+      b.querySelector("[data-sig-typed]") && b.querySelector("[data-sig-title]") && b.querySelector("[data-sig-at]"))));
   await v.page.type(".modal .agr-sign input", "Alex Burd");
+  await wait(200);
+  // A TITLE IS REQUIRED: with the name typed and no title, Sign stays off.
+  t.ck("with no title, Sign is still off",
+    await v.page.evaluate(() => [...document.querySelectorAll(".modal button")].find((b) => /^Sign agreement/.test(b.innerText.trim()))?.disabled === true));
+  await v.page.type('.modal [data-sign-title="sub"]', "Owner");
   await wait(200);
   await v.page.evaluate(() => [...document.querySelectorAll(".modal button")].find((b) => /^Sign/.test(b.innerText.trim()) && !b.disabled)?.click());
   for (let n = 0; n < 30 && !signed; n++) await wait(150);
   t.ck("signing sends their typed name", signed === "Alex Burd", String(signed));
+  t.ck("and their title", signedTitle === "Owner", String(signedTitle));
   t.ck("nothing crashed", v.crashes.length === 0, v.crashes.join(" | "));
   await v.ctx.close();
 } finally {

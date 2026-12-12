@@ -315,7 +315,7 @@ console.log("\n-- terms set per contractor, a sent one replaced, defaults by cho
     `${pm.status} ${pm.body.savedDefault}`);
 
   const live = db.prepare(`SELECT id FROM agreements WHERE status = 'sent'`).get().id;
-  await call(env, `/api/my-agreements/${live}/sign`, { method: "POST", seat: SUB_SEAT, body: { typedName: "Rae Okafor" } });
+  await call(env, `/api/my-agreements/${live}/sign`, { method: "POST", seat: SUB_SEAT, body: { typedName: "Rae Okafor", title: "Owner" } });
   const late = await call(env, `/api/subs/${SUB_CO}/agreement`, { method: "POST", body: { replace: true, terms: { warrantyMonths: 6 } } });
   ck("once they have signed it, it cannot be replaced", late.status === 409 && late.body.error === "already_issued",
     `${late.status} ${late.body.error}`);
@@ -334,11 +334,24 @@ console.log("\n-- signing, which takes both parties --");
     wrongName.status === 400 && wrongName.body.error === "name_mismatch",
     `${wrongName.status} ${wrongName.body.error}`);
 
+  // A TITLE IS PART OF THE SIGNATURE on SubSub's form, refused before
+  // anything is written; and one too long for the line is refused too.
+  const noTitle = await call(env, `/api/my-agreements/${id}/sign`,
+    { method: "POST", seat: SUB_SEAT, body: { typedName: "Rae Okafor" } });
+  ck("signing with no title is refused by name",
+    noTitle.status === 400 && noTitle.body.error === "title_required", `${noTitle.status} ${noTitle.body.error}`);
+  const longTitle = await call(env, `/api/my-agreements/${id}/sign`,
+    { method: "POST", seat: SUB_SEAT, body: { typedName: "Rae Okafor", title: "x".repeat(81) } });
+  ck("and a title past 80 characters is refused", longTitle.body.error === "title_too_long", longTitle.body.error);
+  ck("and neither wrote anything",
+    db.prepare(`SELECT status FROM agreements WHERE id = ?`).get(id).status === "sent"
+      && !db.prepare(`SELECT 1 FROM agreement_signers WHERE agreement_id = ?`).get(id));
+
   const signed = await call(env, `/api/my-agreements/${id}/sign`,
     { method: "POST", seat: SUB_SEAT,
       // A hash the caller names is ignored. Signing one document and
       // recording another is the whole thing the hash exists to prevent.
-      body: { typedName: "  rae   OKAFOR ", docSha256: "deadbeef" } });
+      body: { typedName: "  rae   OKAFOR ", title: "Owner", docSha256: "deadbeef" } });
   ck("a name that matches apart from spacing and case is accepted", signed.status === 200,
     `${signed.status} ${signed.body.error || ""}`);
   ck("it is signed, and waiting on the hiring account",
@@ -367,19 +380,19 @@ console.log("\n-- signing, which takes both parties --");
     `${after.signed_by_name} / ${after.signed_by_email}`);
 
   const twice = await call(env, `/api/my-agreements/${id}/sign`,
-    { method: "POST", seat: SUB_SEAT, body: { typedName: "Rae Okafor" } });
+    { method: "POST", seat: SUB_SEAT, body: { typedName: "Rae Okafor", title: "Owner" } });
   ck("signing twice is refused", twice.status === 409, `${twice.status} ${twice.body.error}`);
 
   // The two-party rule, from the other direction: the subcontractor may not
   // supply the hiring account's signature.
   const subCounters = await call(env, `/api/agreements/${id}/countersign`,
-    { method: "POST", seat: SUB_SEAT, body: { typedName: "Rae Okafor" } });
+    { method: "POST", seat: SUB_SEAT, body: { typedName: "Rae Okafor", title: "Owner" } });
   ck("the subcontractor cannot countersign on the hiring account's behalf",
     subCounters.status === 404 || subCounters.status === 403,
     `${subCounters.status} ${subCounters.body.error}`);
 
   const counter = await call(env, `/api/agreements/${id}/countersign`,
-    { method: "POST", body: { typedName: "Dana Ruiz" } });
+    { method: "POST", body: { typedName: "Dana Ruiz", title: "President" } });
   ck("the hiring account countersigns", counter.status === 200
     && counter.body.agreement?.status === "countersigned", `${counter.status}`);
   ck("and NOW it is in force", counter.body.agreement?.inForce === true);
@@ -390,6 +403,82 @@ console.log("\n-- signing, which takes both parties --");
     !!both.signed_at && !!both.countersigned_at);
   ck("and the hiring signature names its own signer",
     both.countersigned_by === "u_gc" && both.countersigned_by_name === "Dana Ruiz");
+
+  // EACH SIGNATURE CARRIES ITS TITLE AND THE ZONE ITS TIME IS STATED IN, and
+  // the zone is the HIRING account's for both: Outerhome is in Washington.
+  const rows = Object.fromEntries(db.prepare(`SELECT * FROM agreement_signers WHERE agreement_id = ?`).all(id).map((r) => [r.side, r]));
+  ck("the subcontractor's title is recorded", rows.sub?.title === "Owner", JSON.stringify(rows.sub));
+  ck("and the hiring signer's", rows.hiring?.title === "President", JSON.stringify(rows.hiring));
+  ck("both times are stated in the hiring account's zone, worked out from its state",
+    rows.sub?.time_zone === "America/Los_Angeles" && rows.hiring?.time_zone === "America/Los_Angeles",
+    `${rows.sub?.time_zone} / ${rows.hiring?.time_zone}`);
+  ck("the reply carries both, for the signature block",
+    counter.body.agreement?.signers?.sub?.title === "Owner"
+      && counter.body.agreement?.signers?.hiring?.timeZone === "America/Los_Angeles",
+    JSON.stringify(counter.body.agreement?.signers));
+  ck("and the account's zone as it is now, for a signature that predates the stamp",
+    counter.body.agreement?.accountTimeZone === "America/Los_Angeles");
+  const mine = await call(env, `/api/my-agreements`, { seat: SUB_SEAT });
+  ck("the subcontractor's own list carries the signers too",
+    (mine.body || []).find((x) => x.id === id)?.signers?.hiring?.title === "President");
+}
+
+console.log("\n-- the account's time zone --");
+{
+  const db = seed(); const env = ENV(db);
+  const tz0 = await call(env, `/api/account/time-zone`);
+  ck("with nothing chosen it is worked out from the state", tz0.body.timeZone === "America/Los_Angeles" && tz0.body.chosen === null,
+    JSON.stringify(tz0.body));
+  const bad = await call(env, `/api/account/time-zone`, { method: "PUT", body: { timeZone: "Europe/Paris" } });
+  ck("a zone outside the list is refused", bad.status === 400 && bad.body.error === "bad_time_zone", `${bad.status}`);
+  const pm = await call(env, `/api/account/time-zone`, { method: "PUT", seat: { u: "u_gcpm", a: GC }, body: { timeZone: "America/Denver" } });
+  ck("a project manager cannot change it", pm.status === 403, `${pm.status}`);
+  const put = await call(env, `/api/account/time-zone`, { method: "PUT", body: { timeZone: "America/Denver" } });
+  ck("an admin sets it", put.status === 200 && put.body.timeZone === "America/Denver", JSON.stringify(put.body));
+  await call(env, `/api/subs/${SUB_CO}/agreement`, { method: "POST", body: {} });
+  const id = db.prepare(`SELECT id FROM agreements`).get().id;
+  await call(env, `/api/my-agreements/${id}/sign`, { method: "POST", seat: SUB_SEAT, body: { typedName: "Rae Okafor", title: "Owner" } });
+  ck("and the next signature is stamped in the chosen zone, not the state's",
+    db.prepare(`SELECT time_zone FROM agreement_signers WHERE agreement_id = ? AND side = 'sub'`).get(id)?.time_zone === "America/Denver");
+  // STAMPED, NOT READ LIVE: changing the zone afterwards does not move it.
+  await call(env, `/api/account/time-zone`, { method: "PUT", body: { timeZone: "America/New_York" } });
+  ck("and changing the account's zone later leaves the signature where it was",
+    db.prepare(`SELECT time_zone FROM agreement_signers WHERE agreement_id = ? AND side = 'sub'`).get(id)?.time_zone === "America/Denver");
+  const clear = await call(env, `/api/account/time-zone`, { method: "PUT", body: { timeZone: "" } });
+  ck("an empty value goes back to the state", clear.body.timeZone === "America/Los_Angeles" && clear.body.chosen === null, JSON.stringify(clear.body));
+}
+
+console.log("\n-- how a signature is dated --");
+{
+  const S = await import("../shared/signstamp.js");
+  ck("D1's timestamp is read as UTC and stated in the zone, to the minute, with AM/PM and the zone's name",
+    S.signedStamp("2026-12-12 23:45:00", "America/Los_Angeles") === "December 12, 2026 at 3:45 PM PST",
+    S.signedStamp("2026-12-12 23:45:00", "America/Los_Angeles"));
+  ck("the day it falls on is the zone's day, not UTC's",
+    S.signedStamp("2026-12-13 03:05:00", "America/New_York") === "December 12, 2026 at 10:05 PM EST",
+    S.signedStamp("2026-12-13 03:05:00", "America/New_York"));
+  ck("daylight saving names itself", /PDT$/.test(S.signedStamp("2026-07-01 17:00:00", "America/Los_Angeles")));
+  ck("no zone is stated in UTC and says so", /UTC$/.test(S.signedStamp("2026-12-12 23:45:00", null)));
+  ck("every state has a zone", Object.keys(S.STATE_TZ).length === 51);
+}
+
+console.log("\n-- the PDF of a fully executed agreement --");
+{
+  const { agreementPdf } = await import("../src/lib/agreementpdf.js");
+  const { PDFDocument } = await import("pdf-lib");
+  const doc = A.renderAgreement({ templateId: A.STANDARD_AGREEMENT.id, templateVersion: A.STANDARD_AGREEMENT.version,
+    parties: { hiring: { name: "Outerhome LLC", state: "WA" }, sub: { name: "Bay Roofing Inc" } }, terms: {}, issuedOn: "2026-12-12" });
+  const bytes = await agreementPdf({ document: doc, agreement: {
+    parties: { hiring: { name: "Outerhome LLC" }, sub: { name: "Bay Roofing Inc" } },
+    countersignedByName: "Dana Ruiz", countersignedAt: "2026-12-12 23:45:00",
+    signedByName: "Rae Okafor \u2264 \u2603", signedAt: "2026-12-13 01:02:00",
+    signers: { hiring: { title: "President", timeZone: "America/Los_Angeles" }, sub: { title: "Owner", timeZone: "America/Los_Angeles" } },
+    docSha256: "b".repeat(64) } });
+  ck("it is a PDF", String.fromCharCode(...bytes.slice(0, 5)) === "%PDF-");
+  const back = await PDFDocument.load(bytes);
+  ck("titled with the agreement's own title", back.getTitle() === doc.title, back.getTitle());
+  ck("and runs to more than one page, the whole document", back.getPageCount() > 1, String(back.getPageCount()));
+  ck("a character the standard fonts cannot draw does not fail it", bytes.length > 1000);
 }
 
 console.log("\n-- the hiring account may sign FIRST --");
@@ -399,7 +488,7 @@ console.log("\n-- the hiring account may sign FIRST --");
   const id = db.prepare(`SELECT id FROM agreements`).get().id;
 
   const first = await call(env, `/api/agreements/${id}/countersign`,
-    { method: "POST", body: { typedName: "Dana Ruiz" } });
+    { method: "POST", body: { typedName: "Dana Ruiz", title: "President" } });
   ck("the hiring account signs before the subcontractor", first.status === 200, `${first.status} ${first.body.error || ""}`);
   ck("it stays sent, still waiting on them to sign",
     first.body.agreement?.status === "sent" && first.body.agreement?.waitingOn === "sub_sign"
@@ -410,12 +499,12 @@ console.log("\n-- the hiring account may sign FIRST --");
     === "You signed it. Waiting for Bay Roofing to sign.");
 
   const again = await call(env, `/api/agreements/${id}/countersign`,
-    { method: "POST", body: { typedName: "Dana Ruiz" } });
+    { method: "POST", body: { typedName: "Dana Ruiz", title: "President" } });
   ck("signing twice is refused by name", again.status === 409 && again.body.error === "already_signed_by_you",
     `${again.status} ${again.body.error}`);
 
   const subSigns = await call(env, `/api/my-agreements/${id}/sign`,
-    { method: "POST", seat: SUB_SEAT, body: { typedName: "Rae Okafor" } });
+    { method: "POST", seat: SUB_SEAT, body: { typedName: "Rae Okafor", title: "Owner" } });
   ck("the subcontractor's signature puts it in force in one step",
     subSigns.status === 200 && subSigns.body.agreement?.status === "countersigned"
       && subSigns.body.agreement?.inForce === true && subSigns.body.agreement?.waitingOn === null,
@@ -428,7 +517,7 @@ console.log("\n-- the hiring account may sign FIRST --");
   await call(env2, `/api/subs/${SUB_CO}/agreement`, { method: "POST", body: { source: "uploaded" } });
   const up = db2.prepare(`SELECT id, source FROM agreements`).get();
   const upFirst = await call(env2, `/api/agreements/${up.id}/countersign`,
-    { method: "POST", body: { typedName: "Dana Ruiz" } });
+    { method: "POST", body: { typedName: "Dana Ruiz", title: "President" } });
   ck("an uploaded agreement still waits on them", up.source !== "uploaded"
     || (upFirst.status === 409 && upFirst.body.error === "waiting_on_sub"), `${up.source} ${upFirst.status} ${upFirst.body.error}`);
 }
@@ -455,14 +544,14 @@ console.log("\n-- the roster, which is where the old bug showed --");
 
   const id = db.prepare(`SELECT id FROM agreements`).get().id;
   await call(env, `/api/my-agreements/${id}/sign`,
-    { method: "POST", seat: SUB_SEAT, body: { typedName: "Rae Okafor" } });
+    { method: "POST", seat: SUB_SEAT, body: { typedName: "Rae Okafor", title: "Owner" } });
   const half = await call(env, "/api/subs");
   const bay3 = (half.body || []).find((s) => s.id === SUB_CO);
   ck("one signature does not make it on file",
     bay3?.docState === "missing", String(bay3?.docState));
 
   await call(env, `/api/agreements/${id}/countersign`,
-    { method: "POST", body: { typedName: "Dana Ruiz" } });
+    { method: "POST", body: { typedName: "Dana Ruiz", title: "President" } });
   const done = await call(env, "/api/subs");
   const bay4 = (done.body || []).find((s) => s.id === SUB_CO);
   ck("and with both signatures it is", bay4?.docState === "current"
@@ -572,7 +661,7 @@ console.log("\n-- an uploaded agreement is the other way to satisfy the same thi
 
   const id = db.prepare(`SELECT id FROM agreements`).get().id;
   const sign = await call(env, `/api/my-agreements/${id}/sign`,
-    { method: "POST", seat: SUB_SEAT, body: { typedName: "Rae Okafor" } });
+    { method: "POST", seat: SUB_SEAT, body: { typedName: "Rae Okafor", title: "Owner" } });
   ck("and it cannot be signed in the app, because there is nothing here to sign",
     sign.status === 409 && sign.body.error === "upload_instead",
     `${sign.status} ${sign.body.error}`);
@@ -597,7 +686,7 @@ console.log("\n-- an uploaded agreement is the other way to satisfy the same thi
   // Which is the only way an uploaded agreement ever reaches in force, so the
   // hiring account must be able to countersign one.
   const cs = await call(env, `/api/agreements/${id}/countersign`,
-    { method: "POST", body: { typedName: "Dana Ruiz" } });
+    { method: "POST", body: { typedName: "Dana Ruiz", title: "President" } });
   ck("the hiring account confirms the paper they got back", cs.status === 200
     && cs.body.agreement?.inForce === true, `${cs.status}`);
   ck("and only then does it count as on file",
@@ -635,7 +724,7 @@ console.log("\n-- a copy both parties already signed: recorded, not sent, and on
     ck("and leaves Cascade's alone, since that paper was never shown to them",
       other.status === "sent", other.status);
     const cs = await call(env, `/api/agreements/${ours.body.agreement.id}/countersign`,
-      { method: "POST", body: { typedName: "Dana Ruiz" } });
+      { method: "POST", body: { typedName: "Dana Ruiz", title: "President" } });
     ck("confirming it puts it in force", cs.status === 200 && cs.body.agreement?.inForce === true, `${cs.status}`);
   } finally { globalThis.fetch = realFetch; }
 }
@@ -905,7 +994,7 @@ console.log("\n-- it is emailed when sent, can be resent, and the card can say w
     ck("another account cannot resend it", other.status === 404, `${other.status}`);
 
     await call(env, `/api/my-agreements/${id}/sign`, { method: "POST", seat: SUB_SEAT,
-      body: { typedName: "Rae Okafor" } });
+      body: { typedName: "Rae Okafor", title: "Owner" } });
     const after = await call(env, `/api/agreements/${id}/resend`, { method: "POST" });
     ck("once they have signed it there is nothing to remind them about",
       after.status === 409 && after.body.error === "not_waiting_on_them", `${after.status} ${after.body.error}`);
